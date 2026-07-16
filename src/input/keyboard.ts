@@ -36,6 +36,7 @@ export class KeyboardController {
     if (action === null) {
       return;
     }
+    event.preventDefault();
     if (
       event.repeat &&
       (action === 'hardDrop' || action === 'togglePause')
@@ -43,7 +44,6 @@ export class KeyboardController {
       return;
     }
 
-    event.preventDefault();
     this.dispatch(action);
   };
 

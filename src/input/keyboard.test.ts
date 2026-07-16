@@ -269,7 +269,7 @@ describe('KeyboardController', () => {
     window.dispatchEvent(event);
     controller.dispose();
 
-    expect(event.defaultPrevented).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
     expect(actions).toEqual([]);
   });
 
