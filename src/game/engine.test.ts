@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { COLUMNS, ROWS, SPAWN_COLUMN } from './constants';
+import { COLUMNS, FIXED_STEP_MS, ROWS, SPAWN_COLUMN } from './constants';
 import { GameEngine } from './engine';
 import type { ActivePiece, Cell } from './types';
 
@@ -96,6 +96,22 @@ describe('GameEngine', () => {
     expect(engine.snapshot().active?.row).toBe(9);
   });
 
+  it('advances gravity on the 54th nominal 60Hz tick', () => {
+    const engine = new GameEngine({
+      seedScaffold: false,
+      initialPiece: horizontalI,
+      nextKind: 'T',
+    });
+
+    for (let tick = 0; tick < 53; tick += 1) {
+      engine.update(FIXED_STEP_MS);
+    }
+    expect(engine.snapshot().active?.row).toBe(10);
+
+    engine.update(FIXED_STEP_MS);
+    expect(engine.snapshot().active?.row).toBe(9);
+  });
+
   it('pauses movement and gravity, then resumes on the next toggle', () => {
     const engine = new GameEngine({
       seedScaffold: false,
@@ -138,6 +154,22 @@ describe('GameEngine', () => {
     expect(engine.drainEvents()).toEqual([]);
 
     engine.update(1);
+    expect(engine.drainEvents()).toEqual([{ type: 'pieceLocked' }]);
+  });
+
+  it('locks a grounded piece on the 27th nominal 60Hz tick', () => {
+    const engine = new GameEngine({
+      seedScaffold: false,
+      initialPiece: { ...horizontalI, row: 0 },
+      nextKind: 'T',
+    });
+
+    for (let tick = 0; tick < 26; tick += 1) {
+      engine.update(FIXED_STEP_MS);
+    }
+    expect(engine.drainEvents()).toEqual([]);
+
+    engine.update(FIXED_STEP_MS);
     expect(engine.drainEvents()).toEqual([{ type: 'pieceLocked' }]);
   });
 

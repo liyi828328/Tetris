@@ -65,6 +65,7 @@ export class GameEngine {
   private totalCleared = 0;
   private angularSpeed = 0.55;
   private gravityAccumulator = 0;
+  private gravityCompensation = 0;
   private groundedMs = 0;
   private lockResets = 0;
   private lockedSinceInjection = 0;
@@ -145,10 +146,21 @@ export class GameEngine {
     const interval = gravityMs(this.level);
     let elapsedUntilGravity = interval - this.gravityAccumulator;
     let groundedDelta = clamped;
-    this.gravityAccumulator += clamped;
+    const adjustedDelta = clamped - this.gravityCompensation;
+    const nextAccumulator = this.gravityAccumulator + adjustedDelta;
+    this.gravityCompensation =
+      (nextAccumulator - this.gravityAccumulator) - adjustedDelta;
+    this.gravityAccumulator = nextAccumulator;
 
     while (this.gravityAccumulator >= interval) {
       this.gravityAccumulator -= interval;
+      if (
+        Math.abs(this.gravityAccumulator) <=
+        Number.EPSILON * Math.max(1, interval)
+      ) {
+        this.gravityAccumulator = 0;
+      }
+      this.gravityCompensation = 0;
       const active: ActivePiece | null = this.active;
       if (!active) {
         break;
@@ -273,6 +285,7 @@ export class GameEngine {
     this.groundedMs = 0;
     this.lockResets = 0;
     this.gravityAccumulator = 0;
+    this.gravityCompensation = 0;
     if (!canPlace(this.grid, this.active)) {
       this.endGame();
     }
