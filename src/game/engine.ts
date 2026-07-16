@@ -142,9 +142,10 @@ export class GameEngine {
       target,
       clamped / 1000,
     );
-    this.gravityAccumulator += clamped;
     const interval = gravityMs(this.level);
-    let movedDown = false;
+    let elapsedUntilGravity = interval - this.gravityAccumulator;
+    let groundedDelta = clamped;
+    this.gravityAccumulator += clamped;
 
     while (this.gravityAccumulator >= interval) {
       this.gravityAccumulator -= interval;
@@ -158,11 +159,12 @@ export class GameEngine {
       }
       this.active = lower;
       this.groundedMs = 0;
-      movedDown = true;
+      groundedDelta = clamped - elapsedUntilGravity;
+      elapsedUntilGravity += interval;
     }
 
-    if (!movedDown && this.isGrounded()) {
-      this.groundedMs += clamped;
+    if (this.isGrounded()) {
+      this.groundedMs += groundedDelta;
       if (this.groundedMs >= LOCK_DELAY_MS) {
         this.lockActive();
       }

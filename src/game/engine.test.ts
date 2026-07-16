@@ -163,6 +163,30 @@ describe('GameEngine', () => {
     expect(engine.drainEvents()).toEqual([{ type: 'pieceLocked' }]);
   });
 
+  it('credits only post-touchdown time when gravity crosses mid-update', () => {
+    const engine = new GameEngine({
+      seedScaffold: false,
+      initialPiece: { ...horizontalI, row: 1 },
+      nextKind: 'T',
+    });
+
+    for (let step = 0; step < 8; step += 1) {
+      engine.update(100);
+    }
+    engine.update(50);
+    engine.update(100);
+    expect(engine.snapshot().active?.row).toBe(0);
+
+    for (let step = 0; step < 3; step += 1) {
+      engine.update(100);
+    }
+    engine.update(99);
+    expect(engine.drainEvents()).toEqual([]);
+
+    engine.update(1);
+    expect(engine.drainEvents()).toEqual([{ type: 'pieceLocked' }]);
+  });
+
   it('caps successful grounded lock-delay resets at eight moves', () => {
     const engine = new GameEngine({
       seedScaffold: false,
