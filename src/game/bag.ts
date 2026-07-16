@@ -5,6 +5,7 @@ const KINDS: readonly PieceKind[] = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
 export class SevenBag {
   private queue: PieceKind[] = [];
 
+  /** `random` must return Math.random-compatible values in the range [0, 1). */
   constructor(private readonly random: () => number = Math.random) {}
 
   next(): PieceKind {
