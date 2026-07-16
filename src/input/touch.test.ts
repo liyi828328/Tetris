@@ -2,10 +2,18 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { TouchController } from './touch';
 
-function pointer(target: Element, type: string, clientX: number): void {
-  target.dispatchEvent(
-    new MouseEvent(type, { bubbles: true, clientX }),
-  );
+function pointer(
+  target: Element,
+  type: string,
+  clientX: number,
+  pointerId = 1,
+): void {
+  const event = new Event(type, { bubbles: true });
+  Object.defineProperties(event, {
+    clientX: { value: clientX },
+    pointerId: { value: pointerId },
+  });
+  target.dispatchEvent(event);
 }
 
 describe('TouchController', () => {
@@ -66,6 +74,54 @@ describe('TouchController', () => {
 
     expect(actions).toEqual([]);
     controller.dispose();
+  });
+
+  it('keeps the first pointer active when another pointer starts and ends', () => {
+    const actions: string[] = [];
+    const controller = new TouchController(surface, controls, (action) => {
+      actions.push(action);
+    });
+
+    pointer(surface, 'pointerdown', 100, 1);
+    pointer(surface, 'pointerdown', 400, 2);
+    pointer(surface, 'pointerup', 448, 2);
+    const afterForeignPointer = [...actions];
+    pointer(surface, 'pointerup', 148, 1);
+    controller.dispose();
+
+    expect(afterForeignPointer).toEqual([]);
+    expect(actions).toEqual(['moveRight', 'moveRight']);
+  });
+
+  it('does not cancel the active gesture for a different pointer', () => {
+    const actions: string[] = [];
+    const controller = new TouchController(surface, controls, (action) => {
+      actions.push(action);
+    });
+
+    pointer(surface, 'pointerdown', 100, 1);
+    pointer(surface, 'pointercancel', 0, 2);
+    pointer(surface, 'pointerup', 124, 1);
+    controller.dispose();
+
+    expect(actions).toEqual(['moveRight']);
+  });
+
+  it('clears pointer ownership before dispatching gesture actions', () => {
+    const actions: string[] = [];
+    const controller = new TouchController(surface, controls, (action) => {
+      actions.push(action);
+      if (actions.length === 1) {
+        pointer(surface, 'pointerdown', 200, 2);
+      }
+    });
+
+    pointer(surface, 'pointerdown', 100, 1);
+    pointer(surface, 'pointerup', 124, 1);
+    pointer(surface, 'pointerup', 224, 2);
+    controller.dispose();
+
+    expect(actions).toEqual(['moveRight', 'moveRight']);
   });
 
   it('delegates only the four approved button actions from within controls', () => {

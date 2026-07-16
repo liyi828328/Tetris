@@ -113,6 +113,190 @@ describe('KeyboardController', () => {
     },
   );
 
+  it.each([
+    [
+      'checkbox',
+      '<label><input data-focus type="checkbox"></label>',
+      '[data-focus]',
+      '[data-focus]',
+    ],
+    [
+      'restart button',
+      '<button data-focus data-restart>重新开始</button>',
+      '[data-focus]',
+      '[data-focus]',
+    ],
+    [
+      'touch-control button',
+      '<nav><button data-focus data-action="hardDrop"><span data-target>硬降</span></button></nav>',
+      '[data-focus]',
+      '[data-target]',
+    ],
+    [
+      'select',
+      '<select data-focus><option>一</option></select>',
+      '[data-focus]',
+      '[data-focus]',
+    ],
+    [
+      'textarea',
+      '<textarea data-focus></textarea>',
+      '[data-focus]',
+      '[data-focus]',
+    ],
+    [
+      'contenteditable descendant',
+      '<div data-focus contenteditable="true" tabindex="0"><span data-target>编辑</span></div>',
+      '[data-focus]',
+      '[data-target]',
+    ],
+  ])(
+    'leaves Space to the focused native %s',
+    (_name, markup, focusSelector, targetSelector) => {
+      document.body.innerHTML = markup;
+      const focusTarget = document.querySelector<HTMLElement>(focusSelector)!;
+      const eventTarget = document.querySelector<HTMLElement>(targetSelector)!;
+      const actions: string[] = [];
+      let clicks = 0;
+      focusTarget.addEventListener('click', () => {
+        clicks += 1;
+      });
+      focusTarget.focus();
+      const controller = new KeyboardController(window, (action) => {
+        actions.push(action);
+      });
+      const event = new KeyboardEvent('keydown', {
+        key: ' ',
+        bubbles: true,
+        cancelable: true,
+      });
+
+      eventTarget.dispatchEvent(event);
+      controller.dispose();
+      if (!event.defaultPrevented) {
+        focusTarget.click();
+      }
+
+      expect(document.activeElement).toBe(focusTarget);
+      expect(event.defaultPrevented).toBe(false);
+      expect(actions).toEqual([]);
+      expect(clicks).toBe(1);
+    },
+  );
+
+  it('ignores non-Space actions from a nested interactive target', () => {
+    document.body.innerHTML = `
+      <button data-focus><span data-target>重新开始</span></button>
+    `;
+    const button = document.querySelector<HTMLButtonElement>('[data-focus]')!;
+    const target = document.querySelector<HTMLElement>('[data-target]')!;
+    const actions: string[] = [];
+    button.focus();
+    const controller = new KeyboardController(window, (action) => {
+      actions.push(action);
+    });
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    target.dispatchEvent(event);
+    controller.dispose();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(actions).toEqual([]);
+  });
+
+  it('ignores a keydown that an earlier listener already prevented', () => {
+    document.body.innerHTML = '<canvas data-target></canvas>';
+    const target = document.querySelector<HTMLCanvasElement>('[data-target]')!;
+    const actions: string[] = [];
+    const controller = new KeyboardController(window, (action) => {
+      actions.push(action);
+    });
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      bubbles: true,
+      cancelable: true,
+    });
+    event.preventDefault();
+
+    target.dispatchEvent(event);
+    controller.dispose();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(actions).toEqual([]);
+  });
+
+  it.each([
+    ['ArrowLeft', 'moveLeft'],
+    ['ArrowRight', 'moveRight'],
+    ['ArrowUp', 'rotateClockwise'],
+    ['ArrowDown', 'rotateCounterClockwise'],
+  ])('continues dispatching repeat keydown %s', (key, expectedAction) => {
+    const actions: string[] = [];
+    const controller = new KeyboardController(window, (action) => {
+      actions.push(action);
+    });
+    const event = new KeyboardEvent('keydown', {
+      key,
+      cancelable: true,
+      repeat: true,
+    });
+
+    window.dispatchEvent(event);
+    controller.dispose();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(actions).toEqual([expectedAction]);
+  });
+
+  it.each([
+    [' ', 'hardDrop'],
+    ['Escape', 'togglePause'],
+  ])('ignores repeat keydown %s for one-shot action %s', (key) => {
+    const actions: string[] = [];
+    const controller = new KeyboardController(window, (action) => {
+      actions.push(action);
+    });
+    const event = new KeyboardEvent('keydown', {
+      key,
+      cancelable: true,
+      repeat: true,
+    });
+
+    window.dispatchEvent(event);
+    controller.dispose();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(actions).toEqual([]);
+  });
+
+  it.each([
+    ['body', '<canvas></canvas>', 'body'],
+    ['canvas', '<canvas data-target></canvas>', '[data-target]'],
+    ['stage', '<section data-target></section>', '[data-target]'],
+  ])('still handles approved keys targeted at the %s', (_name, markup, selector) => {
+    document.body.innerHTML = markup;
+    const target = document.querySelector<HTMLElement>(selector)!;
+    const actions: string[] = [];
+    const controller = new KeyboardController(window, (action) => {
+      actions.push(action);
+    });
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    target.dispatchEvent(event);
+    controller.dispose();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(actions).toEqual(['moveLeft']);
+  });
+
   it('disposes only its listener and remains safe when disposed twice', () => {
     const firstActions: string[] = [];
     const secondActions: string[] = [];

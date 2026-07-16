@@ -8,19 +8,29 @@ const TOUCH_BUTTON_ACTIONS = new Set<GameAction>([
 ]);
 
 export class TouchController {
-  private startX: number | null = null;
+  private activePointer: { pointerId: number; startX: number } | null = null;
 
   private readonly onPointerdown = (event: PointerEvent): void => {
-    this.startX = event.clientX;
-  };
-
-  private readonly onPointerup = (event: PointerEvent): void => {
-    if (this.startX === null) {
+    if (this.activePointer !== null) {
       return;
     }
 
-    const delta = event.clientX - this.startX;
-    this.startX = null;
+    this.activePointer = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+    };
+  };
+
+  private readonly onPointerup = (event: PointerEvent): void => {
+    if (
+      this.activePointer === null ||
+      event.pointerId !== this.activePointer.pointerId
+    ) {
+      return;
+    }
+
+    const delta = event.clientX - this.activePointer.startX;
+    this.activePointer = null;
     const steps = Math.min(8, Math.floor(Math.abs(delta) / 24));
     const action: GameAction = delta < 0 ? 'moveLeft' : 'moveRight';
 
@@ -29,8 +39,10 @@ export class TouchController {
     }
   };
 
-  private readonly onPointercancel = (): void => {
-    this.startX = null;
+  private readonly onPointercancel = (event: PointerEvent): void => {
+    if (event.pointerId === this.activePointer?.pointerId) {
+      this.activePointer = null;
+    }
   };
 
   private readonly onClick = (event: MouseEvent): void => {
@@ -68,6 +80,6 @@ export class TouchController {
     this.surface.removeEventListener('pointerup', this.onPointerup);
     this.surface.removeEventListener('pointercancel', this.onPointercancel);
     this.controls.removeEventListener('click', this.onClick);
-    this.startX = null;
+    this.activePointer = null;
   }
 }
