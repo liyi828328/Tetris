@@ -50,11 +50,13 @@ describe('cylindrical collision', () => {
     expect(canPlace(grid, { ...horizontalI, row: ROWS })).toBe(false);
   });
 
-  it('moves left and right with wrapped anchor columns on an empty grid', () => {
+  it('wraps the anchor column when movement crosses either seam', () => {
     const grid = new GridModel();
+    const leftEdge = { ...horizontalI, column: 0 };
+    const rightEdge = { ...horizontalI, column: 47 };
 
-    expect(movePiece(grid, horizontalI, -1)?.column).toBe(45);
-    expect(movePiece(grid, horizontalI, 1)?.column).toBe(47);
+    expect(movePiece(grid, leftEdge, -1)?.column).toBe(47);
+    expect(movePiece(grid, rightEdge, 1)?.column).toBe(0);
   });
 
   it('returns null when a horizontal move is blocked', () => {
@@ -70,6 +72,25 @@ describe('cylindrical collision', () => {
     expect(rotatePiece(grid, horizontalI, 1)?.rotation).toBe(1);
     expect(rotatePiece(grid, horizontalI, -1)?.rotation).toBe(3);
   });
+
+  it.each([
+    ['falls back from kick 0 to kick -1 across the seam', [0], 47],
+    ['falls back from kick -1 to kick +1', [0, 47], 1],
+    ['falls back from kick +1 to kick -2', [0, 47, 1], 46],
+    ['falls back from kick -2 to kick +2', [0, 47, 1, 46], 2],
+  ] as const)(
+    '%s',
+    (_name, blockedColumns, expectedColumn) => {
+      const grid = new GridModel();
+      const piece: ActivePiece = { ...horizontalI, column: 0 };
+
+      for (const column of blockedColumns) {
+        grid.set(column, 8, goldScaffold);
+      }
+
+      expect(rotatePiece(grid, piece, 1)?.column).toBe(expectedColumn);
+    },
+  );
 
   it('returns null when all five rotation kick columns are blocked', () => {
     const grid = new GridModel();
@@ -93,5 +114,52 @@ describe('cylindrical collision', () => {
     const grid = new GridModel();
 
     expect(hardDropRow(grid, { ...horizontalI, row: 10 })).toBe(0);
+  });
+
+  it('returns fresh placement points without mutating the input piece', () => {
+    const piece = { ...horizontalI };
+    const originalPiece = { ...piece };
+
+    const first = placementCells(piece);
+    const second = placementCells(piece);
+
+    expect(first).not.toBe(second);
+    first.forEach((point, index) => {
+      expect(point).not.toBe(second[index]);
+    });
+
+    first[0]!.column = 12;
+    expect(second[0]).toEqual({ column: 46, row: 5 });
+    expect(piece).toEqual(originalPiece);
+  });
+
+  it('returns a fresh moved piece without mutating its inputs', () => {
+    const grid = new GridModel();
+    const piece = { ...horizontalI };
+    const originalPiece = { ...piece };
+    const originalGrid = grid.snapshot();
+
+    const moved = movePiece(grid, piece, -1);
+
+    expect(moved).not.toBeNull();
+    expect(moved).not.toBe(piece);
+    moved!.material = 'gold';
+    expect(piece).toEqual(originalPiece);
+    expect(grid.snapshot()).toEqual(originalGrid);
+  });
+
+  it('returns a fresh rotated piece without mutating its inputs', () => {
+    const grid = new GridModel();
+    const piece = { ...horizontalI };
+    const originalPiece = { ...piece };
+    const originalGrid = grid.snapshot();
+
+    const rotated = rotatePiece(grid, piece, 1);
+
+    expect(rotated).not.toBeNull();
+    expect(rotated).not.toBe(piece);
+    rotated!.material = 'gold';
+    expect(piece).toEqual(originalPiece);
+    expect(grid.snapshot()).toEqual(originalGrid);
   });
 });

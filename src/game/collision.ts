@@ -1,6 +1,6 @@
 import { COLUMNS, ROWS } from './constants';
-import { GridModel } from './grid';
 import { cellsFor } from './pieces';
+import type { GridModel } from './grid';
 import type { ActivePiece, Point, Rotation } from './types';
 
 const KICKS = [0, -1, 1, -2, 2] as const;
