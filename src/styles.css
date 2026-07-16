@@ -1,0 +1,136 @@
+:root {
+  color: #dce9df;
+  background: #070b0e;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  overflow: hidden;
+}
+
+.game-shell {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 3fr) minmax(9rem, 1fr);
+  min-height: 100vh;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  gap: clamp(1rem, 3vw, 3rem);
+  background:
+    radial-gradient(circle at 50% 45%, rgb(27 65 63 / 35%), transparent 45%),
+    #070b0e;
+}
+
+.game-stage {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.game-title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.game-title h1 {
+  margin: 0;
+  color: #ead9aa;
+  font-size: clamp(1.25rem, 3vh, 2rem);
+  letter-spacing: 0.35em;
+}
+
+.seal {
+  display: grid;
+  width: 2.4rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid #e65445;
+  color: #f27c65;
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+}
+
+[data-game-canvas] {
+  display: block;
+  width: min(100%, 72vh);
+  height: min(70vh, calc(100vh - 9rem));
+  min-height: 16rem;
+}
+
+.hud {
+  align-self: center;
+  color: #77c8bd;
+  letter-spacing: 0.16em;
+}
+
+.hud dl,
+.hud dd {
+  margin: 0;
+}
+
+.hud dl {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.hud dt,
+.hud h2 {
+  margin: 0 0 0.4rem;
+  color: #b2c9bd;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.hud strong {
+  color: #f0d89a;
+  font-family: ui-monospace, "SFMono-Regular", monospace;
+  font-size: clamp(1.4rem, 3vw, 2.2rem);
+}
+
+.hud--right {
+  text-align: center;
+}
+
+.next-piece {
+  width: 5rem;
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border: 1px solid rgb(119 200 189 / 35%);
+}
+
+.game-status {
+  min-height: 1.5em;
+  margin: 0;
+  color: #8fa9a1;
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+}
+
+@media (max-width: 720px) {
+  .game-shell {
+    grid-template-columns: 5.5rem minmax(0, 1fr) 5.5rem;
+    padding: 0.75rem;
+    gap: 0.5rem;
+  }
+
+  [data-game-canvas] {
+    height: min(72vh, calc(100vh - 7rem));
+  }
+}
