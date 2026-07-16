@@ -18,8 +18,14 @@ const NATIVE_INTERACTIVE_SELECTOR = [
 ].join(',');
 
 function isNativeInteractiveTarget(target: EventTarget | null): boolean {
-  return target instanceof Element &&
-    target.closest(NATIVE_INTERACTIVE_SELECTOR) !== null;
+  if (target === null) {
+    return false;
+  }
+  const ownerDocument = (target as Node).ownerDocument;
+  const ElementConstructor = ownerDocument?.defaultView?.Element;
+  return ElementConstructor !== undefined &&
+    target instanceof ElementConstructor &&
+    (target as Element).closest(NATIVE_INTERACTIVE_SELECTOR) !== null;
 }
 
 export function actionForKey(key: string): GameAction | null {

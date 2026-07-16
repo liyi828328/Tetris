@@ -47,11 +47,18 @@ export class TouchController {
 
   private readonly onClick = (event: MouseEvent): void => {
     const target = event.target;
-    if (!(target instanceof Element)) {
+    const ElementConstructor = this.controls.ownerDocument.defaultView
+      ?.Element;
+    if (
+      ElementConstructor === undefined ||
+      !(target instanceof ElementConstructor)
+    ) {
       return;
     }
 
-    const button = target.closest<HTMLButtonElement>('button[data-action]');
+    const button = (target as Element).closest<HTMLButtonElement>(
+      'button[data-action]',
+    );
     if (!button || !this.controls.contains(button)) {
       return;
     }

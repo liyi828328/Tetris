@@ -208,6 +208,31 @@ describe('KeyboardController', () => {
     expect(actions).toEqual([]);
   });
 
+  it('leaves Space to an input from the controller window realm', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const ownerWindow = iframe.contentWindow!;
+    const input = iframe.contentDocument!.createElement('input');
+    iframe.contentDocument!.body.append(input);
+    const actions: string[] = [];
+    const controller = new KeyboardController(ownerWindow, (action) => {
+      actions.push(action);
+    });
+    const event = new (ownerWindow as Window & typeof globalThis)
+      .KeyboardEvent('keydown', {
+      key: ' ',
+      bubbles: true,
+      cancelable: true,
+    });
+
+    input.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(actions).toEqual([]);
+    controller.dispose();
+    iframe.remove();
+  });
+
   it('ignores a keydown that an earlier listener already prevented', () => {
     document.body.innerHTML = '<canvas data-target></canvas>';
     const target = document.querySelector<HTMLCanvasElement>('[data-target]')!;

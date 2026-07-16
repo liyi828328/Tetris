@@ -1,4 +1,4 @@
-import { createAppShell } from './app';
 import './styles.css';
+import { startGame } from './runtime';
 
-createAppShell(document);
+startGame(document);

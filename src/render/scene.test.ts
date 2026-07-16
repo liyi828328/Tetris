@@ -219,6 +219,42 @@ describe('SceneRenderer', () => {
     sceneRenderer.dispose();
   });
 
+  it('re-samples and caps the device pixel ratio on every resize', () => {
+    const devicePixelRatio = vi
+      .spyOn(window, 'devicePixelRatio', 'get')
+      .mockReturnValue(3);
+    const sceneRenderer = new SceneRenderer(createCanvas());
+    const renderer = webgl.instances[0]!;
+    renderer.setPixelRatio.mockClear();
+
+    devicePixelRatio.mockReturnValue(1.25);
+    sceneRenderer.resize();
+    devicePixelRatio.mockReturnValue(4);
+    sceneRenderer.resize();
+
+    expect(renderer.setPixelRatio.mock.calls).toEqual([[1.25], [2]]);
+    sceneRenderer.dispose();
+  });
+
+  it('samples pixel ratio from the canvas owner window', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const ownerWindow = iframe.contentWindow!;
+    const canvas = iframe.contentDocument!.createElement('canvas');
+    Object.defineProperties(canvas, {
+      clientWidth: { configurable: true, value: 800 },
+      clientHeight: { configurable: true, value: 400 },
+    });
+    vi.spyOn(ownerWindow, 'devicePixelRatio', 'get').mockReturnValue(1.5);
+    const sceneRenderer = new SceneRenderer(canvas);
+    const renderer = webgl.instances[0]!;
+
+    expect(renderer.setPixelRatio).toHaveBeenLastCalledWith(1.5);
+
+    sceneRenderer.dispose();
+    iframe.remove();
+  });
+
   it('rotates only while playing and updates both instance meshes', () => {
     const sceneRenderer = new SceneRenderer(createCanvas());
     const [boardMesh, pieceMesh] = sceneRenderer.cylinderRoot.children.filter(

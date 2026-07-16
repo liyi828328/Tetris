@@ -151,6 +151,30 @@ describe('TouchController', () => {
     controller.dispose();
   });
 
+  it('handles a control button from the surface owner window realm', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const ownerDocument = iframe.contentDocument!;
+    const childSurface = ownerDocument.createElement('div');
+    const childControls = ownerDocument.createElement('nav');
+    childControls.innerHTML = '<button data-action="hardDrop">硬降</button>';
+    ownerDocument.body.append(childSurface, childControls);
+    const actions: string[] = [];
+    const controller = new TouchController(
+      childSurface,
+      childControls,
+      (action) => {
+        actions.push(action);
+      },
+    );
+
+    childControls.querySelector<HTMLButtonElement>('button')!.click();
+
+    expect(actions).toEqual(['hardDrop']);
+    controller.dispose();
+    iframe.remove();
+  });
+
   it('removes every listener and can be disposed repeatedly', () => {
     const actions: string[] = [];
     const controller = new TouchController(surface, controls, (action) => {
