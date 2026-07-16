@@ -33,7 +33,7 @@ export type GamePhase = 'playing' | 'paused' | 'gameOver';
 
 export type GameEvent =
   | { type: 'pieceLocked' }
-  | { type: 'ringsCleared'; rows: readonly number[] }
+  | { type: 'ringsCleared'; rows: number[] }
   | { type: 'scaffoldInjected'; index: number }
   | { type: 'levelChanged'; level: number }
   | { type: 'gameOver' };

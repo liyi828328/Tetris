@@ -44,7 +44,7 @@ export class GridModel {
 
   get(column: number, row: number): Cell | null {
     this.assertRow(row);
-    return this.rows[row]![this.wrapColumn(column)]!;
+    return copyCell(this.rows[row]![this.wrapColumn(column)]!);
   }
 
   set(column: number, row: number, value: Cell | null): void {

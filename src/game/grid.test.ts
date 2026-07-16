@@ -16,6 +16,17 @@ describe('GridModel', () => {
     expect(grid.get(0, 1)).toEqual(jadeCell);
   });
 
+  it('returns a defensive copy of an occupied cell', () => {
+    const grid = new GridModel();
+    grid.set(0, 0, jadeCell);
+
+    const returned = grid.get(0, 0);
+    expect(returned).not.toBeNull();
+    returned!.material = 'gold';
+
+    expect(grid.get(0, 0)?.material).toBe('jade');
+  });
+
   it('throws for rows outside the board', () => {
     const grid = new GridModel();
 
