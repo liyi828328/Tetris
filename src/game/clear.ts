@@ -12,11 +12,7 @@ export function clearFullRings(grid: GridModel): number[] {
     return [];
   }
 
-  const survivors = rows
-    .filter((_, index) => !cleared.includes(index))
-    .map((row) =>
-      row.map((cell) => (cell === null ? null : { ...cell })),
-    );
+  const survivors = rows.filter((_, index) => !cleared.includes(index));
 
   while (survivors.length < ROWS) {
     survivors.push(Array<Cell | null>(COLUMNS).fill(null));
