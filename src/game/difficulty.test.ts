@@ -24,6 +24,14 @@ describe('gravityMs', () => {
     expect(gravityMs(1)).toBe(900);
   });
 
+  it.each([
+    { level: 2, timing: 738 },
+    { level: 3, timing: 605 },
+    { level: 4, timing: 496 },
+  ])('applies 0.82 decay at level $level', ({ level, timing }) => {
+    expect(gravityMs(level)).toBe(timing);
+  });
+
   it('never increases as the level rises', () => {
     const timings = Array.from({ length: 50 }, (_, index) =>
       gravityMs(index + 1),
@@ -45,10 +53,11 @@ describe('gravityMs', () => {
 
 describe('injectionInterval', () => {
   it.each([
-    [1, 8],
-    [3, 7],
-    [99, 3],
-  ])('returns %i turns at level %i', (level, interval) => {
+    { level: 1, interval: 8 },
+    { level: 2, interval: 8 },
+    { level: 3, interval: 7 },
+    { level: 99, interval: 3 },
+  ])('uses an interval of $interval at level $level', ({ level, interval }) => {
     expect(injectionInterval(level)).toBe(interval);
   });
 
@@ -81,6 +90,13 @@ describe('targetAngularSpeed', () => {
     expect(targetAngularSpeed(1)).toBeCloseTo(0.16);
   });
 
+  it('uses smoothstep interpolation inside the transition', () => {
+    expect(targetAngularSpeed(0.5)).toBeCloseTo(
+      0.42130177514792905,
+      12,
+    );
+  });
+
   it('clamps height ratios outside the board range', () => {
     expect(targetAngularSpeed(-1)).toBe(targetAngularSpeed(0));
     expect(targetAngularSpeed(2)).toBe(targetAngularSpeed(1));
@@ -98,28 +114,49 @@ describe('targetAngularSpeed', () => {
 });
 
 describe('dampAngularSpeed', () => {
-  it('moves the current speed toward the target', () => {
-    const damped = dampAngularSpeed(0.16, 0.55, 0.5);
-
-    expect(damped).toBeGreaterThan(0.16);
-    expect(damped).toBeLessThan(0.55);
-  });
+  it.each([
+    {
+      direction: 'accelerating',
+      current: 0.16,
+      target: 0.55,
+      expected: 0.4065270179431375,
+    },
+    {
+      direction: 'decelerating',
+      current: 0.55,
+      target: 0.16,
+      expected: 0.3034729820568626,
+    },
+  ])(
+    'uses a 0.5-second time constant while $direction',
+    ({ current, target, expected }) => {
+      expect(dampAngularSpeed(current, target, 0.5)).toBeCloseTo(
+        expected,
+        12,
+      );
+    },
+  );
 
   it('returns the current speed when no time passes', () => {
     expect(dampAngularSpeed(0.16, 0.55, 0)).toBe(0.16);
   });
 
-  it('approaches the target without overshooting', () => {
-    const target = 0.55;
-    let current = 0.16;
+  it.each([
+    { current: 0.16, target: 0.55 },
+    { current: 0.55, target: 0.16 },
+  ])(
+    'approaches $target from $current without overshooting',
+    ({ current: initial, target }) => {
+      let current = initial;
 
-    for (let step = 0; step < 300; step += 1) {
-      const next = dampAngularSpeed(current, target, 1 / 60);
-      expect(next).toBeGreaterThanOrEqual(current);
-      expect(next).toBeLessThanOrEqual(target);
-      current = next;
-    }
+      for (let step = 0; step < 300; step += 1) {
+        const next = dampAngularSpeed(current, target, 1 / 60);
+        expect(next).toBeGreaterThanOrEqual(Math.min(current, target));
+        expect(next).toBeLessThanOrEqual(Math.max(current, target));
+        current = next;
+      }
 
-    expect(current).toBeCloseTo(target, 2);
-  });
+      expect(current).toBeCloseTo(target, 2);
+    },
+  );
 });

@@ -24,6 +24,10 @@ describe('scoreForClear', () => {
     expect(scoreForClear(1, 1, combo)).toBe(score);
   });
 
+  it('scales an uncapped combo bonus by level', () => {
+    expect(scoreForClear(1, 3, 4)).toBe(900);
+  });
+
   it.each([0, -1])('returns zero when %i rings are cleared', (rings) => {
     expect(scoreForClear(rings, 99, 99)).toBe(0);
   });
