@@ -24,6 +24,70 @@ describe('createAppShell', () => {
     expect(root.querySelector('[data-next-piece]')).not.toBeNull();
   });
 
+  it('renders one idempotent shell with the exact initial HUD and stage', () => {
+    createAppShell(document);
+    const root = createAppShell(document);
+    const stage = root.querySelector<HTMLElement>('[data-touch-surface]');
+
+    expect(root.querySelectorAll(':scope > main.game-shell')).toHaveLength(1);
+    expect(root.querySelectorAll('[data-score]')).toHaveLength(1);
+    expect(root.querySelector('[data-score]')!.textContent).toBe('000000');
+    expect(root.querySelector('[data-high-score]')!.textContent).toBe('000000');
+    expect(root.querySelector('[data-level]')!.textContent).toBe('1');
+    expect(root.querySelector('[data-combo]')!.textContent).toBe('× 0');
+
+    expect(stage?.tagName).toBe('SECTION');
+    expect(stage?.getAttribute('aria-label')).toBe('3D 圆柱俄罗斯方块');
+    expect(stage?.querySelector('.seal')?.textContent).toBe('天工');
+    expect(stage?.querySelector('h1')?.textContent).toBe('天工局');
+    expect(stage?.querySelector('[data-game-canvas]')).toBeInstanceOf(
+      HTMLCanvasElement,
+    );
+    expect(stage?.querySelector('[data-status]')?.textContent).toBe('准备');
+    expect(stage?.querySelector('[data-status]')?.getAttribute('role'))
+      .toBe('status');
+
+    const restart = stage?.querySelector<HTMLElement>('[data-restart]');
+    expect(restart).toBeInstanceOf(HTMLButtonElement);
+    expect(restart?.textContent).toBe('重新开始');
+    expect(restart?.hidden).toBe(true);
+  });
+
+  it('renders the exact preview, reduced-motion input, and touch controls', () => {
+    const root = createAppShell(document);
+
+    expect(root.querySelector('[data-next-piece]')?.textContent).toBe('T');
+    const reducedMotion = root.querySelector<HTMLInputElement>(
+      '[data-reduced-motion]',
+    );
+    expect(reducedMotion).toBeInstanceOf(HTMLInputElement);
+    expect(reducedMotion?.type).toBe('checkbox');
+    expect(reducedMotion?.closest('label')?.textContent).toContain(
+      '降低动态效果',
+    );
+
+    const controls = root.querySelector<HTMLElement>('[data-touch-controls]');
+    expect(controls?.tagName).toBe('NAV');
+    expect(controls?.getAttribute('aria-label')).toBe('触控操作');
+    const buttons = [...controls!.querySelectorAll<HTMLButtonElement>(
+      'button[data-action]',
+    )];
+    expect(buttons.map((button) => [
+      button.dataset.action,
+      button.textContent?.trim(),
+    ])).toEqual([
+      ['rotateClockwise', '顺转'],
+      ['rotateCounterClockwise', '逆转'],
+      ['hardDrop', '硬降'],
+      ['togglePause', '暂停'],
+    ]);
+    expect(buttons.every((button) => button.type === 'button')).toBe(true);
+    expect(root.querySelector('[data-action="softDrop"]')).toBeNull();
+    expect(root.querySelector('[data-action="hold"]')).toBeNull();
+    expect(root.textContent).not.toContain('软降');
+    expect(root.textContent).not.toContain('暂存');
+  });
+
   it('throws when the app root is missing', () => {
     document.body.replaceChildren();
 
