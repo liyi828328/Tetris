@@ -33,10 +33,22 @@ export class GridModel {
   }
 
   wrapColumn(column: number): number {
+    if (!Number.isSafeInteger(column)) {
+      throw new Error('Column must be a safe integer');
+    }
+
     return ((column % COLUMNS) + COLUMNS) % COLUMNS;
   }
 
+  private assertSafeRow(row: number): void {
+    if (!Number.isSafeInteger(row)) {
+      throw new Error('Row must be a safe integer');
+    }
+  }
+
   private assertRow(row: number): void {
+    this.assertSafeRow(row);
+
     if (row < 0 || row >= ROWS) {
       throw new Error('Row out of range');
     }
@@ -53,11 +65,14 @@ export class GridModel {
   }
 
   isOccupied(column: number, row: number): boolean {
+    const wrappedColumn = this.wrapColumn(column);
+    this.assertSafeRow(row);
+
     if (row < 0 || row >= ROWS) {
       return true;
     }
 
-    return this.get(column, row) !== null;
+    return this.rows[row]![wrappedColumn] !== null;
   }
 
   maxHeight(): number {
