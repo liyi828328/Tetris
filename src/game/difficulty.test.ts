@@ -65,6 +65,16 @@ describe('injectionInterval', () => {
 });
 
 describe('targetAngularSpeed', () => {
+  it.each([
+    { heightRatio: 0.25, speed: 0.55 },
+    { heightRatio: 0.9, speed: 0.16 },
+  ])(
+    'returns $speed rad/s at transition endpoint $heightRatio',
+    ({ heightRatio, speed }) => {
+      expect(targetAngularSpeed(heightRatio)).toBe(speed);
+    },
+  );
+
   it('is fast near the bottom, slows with height, and is slow at the top', () => {
     expect(targetAngularSpeed(0.1)).toBeCloseTo(0.55);
     expect(targetAngularSpeed(0.5)).toBeLessThan(targetAngularSpeed(0.25));

@@ -1,6 +1,9 @@
 const BASE = [0, 100, 300, 600, 1_000] as const;
 
-/** Callers provide nonnegative integer rings and a level of at least 1. */
+/**
+ * Callers provide nonnegative integers for rings and combo, and a level of
+ * at least 1.
+ */
 export function scoreForClear(
   rings: number,
   level: number,

@@ -16,8 +16,12 @@ describe('scoreForClear', () => {
     expect(scoreForClear(6, 1, 1)).toBe(1_800);
   });
 
-  it('adds a combo bonus starting with the second combo', () => {
-    expect(scoreForClear(1, 1, 2)).toBe(200);
+  it.each([
+    [0, 100],
+    [1, 100],
+    [2, 200],
+  ])('scores combo %i at its bonus boundary', (combo, score) => {
+    expect(scoreForClear(1, 1, combo)).toBe(score);
   });
 
   it.each([0, -1])('returns zero when %i rings are cleared', (rings) => {

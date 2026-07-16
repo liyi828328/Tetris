@@ -28,7 +28,7 @@ function smoothstep(value: number): number {
 
 export function targetAngularSpeed(heightRatio: number): number {
   const t = smoothstep(heightRatio);
-  return FAST_ANGULAR_SPEED + (SLOW_ANGULAR_SPEED - FAST_ANGULAR_SPEED) * t;
+  return (1 - t) * FAST_ANGULAR_SPEED + t * SLOW_ANGULAR_SPEED;
 }
 
 /** Callers provide a nonnegative delta in seconds. */
