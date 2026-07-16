@@ -532,6 +532,77 @@ describe('EffectsManager', () => {
     effects.dispose();
   });
 
+  it.each([
+    {
+      label: 'valid play',
+      invoke: (effects: EffectsManager) => effects.play([8, 9]),
+    },
+    {
+      label: 'valid update',
+      invoke: (effects: EffectsManager) => effects.update(0.1),
+    },
+    {
+      label: 'empty play',
+      invoke: (effects: EffectsManager) => effects.play([]),
+    },
+    {
+      label: 'invalid play',
+      invoke: (effects: EffectsManager) => effects.play([-1]),
+    },
+    {
+      label: 'invalid update',
+      invoke: (effects: EffectsManager) => effects.update(Number.NaN),
+    },
+  ])(
+    'rejects $label after disposal without mutating pooled state',
+    ({ invoke }) => {
+      const effects = new EffectsManager();
+      const children = [...effects.group.children];
+      const particle = children[0] as ParticlePool;
+      const position = particle.geometry.getAttribute(
+        'position',
+      ) as BufferAttribute;
+      const sweeps = children.slice(1) as Array<
+        Mesh<TorusGeometry, MeshBasicMaterial>
+      >;
+      effects.play([6, 7]);
+      effects.update(0.1);
+      effects.dispose();
+      const positionSnapshot = Array.from(
+        (position.array as Float32Array).subarray(0, 12),
+      );
+      const state = {
+        drawCount: particle.geometry.drawRange.count,
+        particleOpacity: particle.material.opacity,
+        particleVisible: particle.visible,
+        positionVersion: position.version,
+        sweeps: sweeps.map((sweep) => ({
+          opacity: sweep.material.opacity,
+          scale: sweep.scale.x,
+          visible: sweep.visible,
+        })),
+      };
+
+      expect(() => invoke(effects)).toThrow('EffectsManager has been disposed');
+
+      expect(effects.group.children).toEqual(children);
+      expect(
+        Array.from((position.array as Float32Array).subarray(0, 12)),
+      ).toEqual(positionSnapshot);
+      expect({
+        drawCount: particle.geometry.drawRange.count,
+        particleOpacity: particle.material.opacity,
+        particleVisible: particle.visible,
+        positionVersion: position.version,
+        sweeps: sweeps.map((sweep) => ({
+          opacity: sweep.material.opacity,
+          scale: sweep.scale.x,
+          visible: sweep.visible,
+        })),
+      }).toEqual(state);
+    },
+  );
+
   it('disposes every owned geometry and material exactly once', () => {
     const effects = new EffectsManager();
     const particle = effects.group.children[0] as ParticlePool;

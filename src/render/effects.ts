@@ -103,6 +103,8 @@ export class EffectsManager {
   }
 
   play(rows: readonly number[]): void {
+    this.assertNotDisposed();
+
     if (rows.length === 0) {
       return;
     }
@@ -178,6 +180,8 @@ export class EffectsManager {
   }
 
   update(deltaSeconds: number): void {
+    this.assertNotDisposed();
+
     if (!Number.isFinite(deltaSeconds) || deltaSeconds < 0) {
       throw new RangeError(
         'Delta seconds must be a finite non-negative number',
@@ -235,6 +239,10 @@ export class EffectsManager {
     }
   }
 
+  /**
+   * Permanently releases owned resources. Play and update reject afterward;
+   * repeated disposal remains a no-op.
+   */
   dispose(): void {
     if (this.disposed) {
       return;
@@ -246,6 +254,12 @@ export class EffectsManager {
     for (const sweep of this.sweeps) {
       sweep.geometry.dispose();
       sweep.material.dispose();
+    }
+  }
+
+  private assertNotDisposed(): void {
+    if (this.disposed) {
+      throw new Error('EffectsManager has been disposed');
     }
   }
 }
