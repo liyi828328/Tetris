@@ -1,0 +1,271 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+interface RendererDouble {
+  parameters: Record<string, unknown>;
+  pixelRatio: number;
+  toneMapping: number;
+  toneMappingExposure: number;
+  dispose: ReturnType<typeof vi.fn>;
+  render: ReturnType<typeof vi.fn>;
+  setPixelRatio: ReturnType<typeof vi.fn>;
+  setSize: ReturnType<typeof vi.fn>;
+}
+
+const webgl = vi.hoisted(() => ({
+  instances: [] as RendererDouble[],
+}));
+
+vi.mock('three', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('three')>();
+
+  class WebGLRendererDouble implements RendererDouble {
+    pixelRatio = 1;
+    toneMapping = 0;
+    toneMappingExposure = 1;
+    readonly dispose = vi.fn();
+    readonly render = vi.fn();
+    readonly setSize = vi.fn();
+    readonly setPixelRatio = vi.fn((ratio: number) => {
+      this.pixelRatio = ratio;
+    });
+
+    constructor(readonly parameters: Record<string, unknown>) {
+      webgl.instances.push(this);
+    }
+  }
+
+  return { ...actual, WebGLRenderer: WebGLRendererDouble };
+});
+
+import {
+  ACESFilmicToneMapping,
+  AmbientLight,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  FogExp2,
+  InstancedMesh,
+  LineBasicMaterial,
+  LineSegments,
+  Vector3,
+  WireframeGeometry,
+} from 'three';
+
+import { COLUMNS, ROWS } from '../game/constants';
+import type { Cell, GamePhase, GameSnapshot } from '../game/types';
+import { CELL_SIZE, CYLINDER_RADIUS } from './cylinder-math';
+import { SceneRenderer } from './scene';
+
+function fakeContext(): CanvasRenderingContext2D {
+  return {
+    beginPath: vi.fn(),
+    fillRect: vi.fn(),
+    fillText: vi.fn(),
+    lineTo: vi.fn(),
+    moveTo: vi.fn(),
+    stroke: vi.fn(),
+  } as unknown as CanvasRenderingContext2D;
+}
+
+function snapshot(phase: GamePhase, angularSpeed = 0.5): GameSnapshot {
+  const rows = Array.from({ length: ROWS }, () =>
+    Array<Cell | null>(COLUMNS).fill(null),
+  );
+  return {
+    rows,
+    active: null,
+    next: 'I',
+    score: 0,
+    level: 1,
+    combo: 0,
+    totalCleared: 0,
+    angularSpeed,
+    phase,
+  };
+}
+
+function createCanvas(width = 800, height = 400): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  Object.defineProperties(canvas, {
+    clientWidth: { configurable: true, value: width },
+    clientHeight: { configurable: true, value: height },
+  });
+  return canvas;
+}
+
+beforeEach(() => {
+  webgl.instances.length = 0;
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    fakeContext(),
+  );
+  vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(3);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('SceneRenderer', () => {
+  it('composes the specified camera, atmosphere, lights, and line guide', () => {
+    const canvas = createCanvas();
+    const sceneRenderer = new SceneRenderer(canvas);
+    const renderer = webgl.instances[0]!;
+
+    expect(renderer.parameters).toEqual({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    expect(renderer.setPixelRatio).toHaveBeenCalledWith(2);
+    expect(renderer.toneMapping).toBe(ACESFilmicToneMapping);
+    expect(renderer.toneMappingExposure).toBe(1.1);
+
+    expect(sceneRenderer.camera).toMatchObject({
+      fov: 42,
+      aspect: 2,
+      near: 0.1,
+      far: 120,
+    });
+    expect(sceneRenderer.camera.position).toEqual(new Vector3(0, 3, 42));
+    const direction = sceneRenderer.camera.getWorldDirection(new Vector3());
+    const expectedDirection = new Vector3(0, -3, -42).normalize();
+    expect(direction.x).toBeCloseTo(expectedDirection.x, 12);
+    expect(direction.y).toBeCloseTo(expectedDirection.y, 12);
+    expect(direction.z).toBeCloseTo(expectedDirection.z, 12);
+
+    expect(sceneRenderer.scene.background).toBeInstanceOf(Color);
+    expect((sceneRenderer.scene.background as Color).getHexString()).toBe(
+      new Color('#070b0e').getHexString(),
+    );
+    expect(sceneRenderer.scene.fog).toBeInstanceOf(FogExp2);
+    expect((sceneRenderer.scene.fog as FogExp2).density).toBe(0.018);
+
+    const ambient = sceneRenderer.scene.children.find(
+      (child) => child instanceof AmbientLight,
+    ) as AmbientLight;
+    expect(ambient.intensity).toBe(1.5);
+    expect(ambient.color.getHexString()).toBe(
+      new Color('#87b9ad').getHexString(),
+    );
+    const key = sceneRenderer.scene.children.find(
+      (child) => child instanceof DirectionalLight,
+    ) as DirectionalLight;
+    expect(key.intensity).toBe(3.2);
+    expect(key.color.getHexString()).toBe(
+      new Color('#ffd78a').getHexString(),
+    );
+    expect(key.position).toEqual(new Vector3(8, 18, 16));
+
+    const guide = sceneRenderer.cylinderRoot.children.find(
+      (child) => child instanceof LineSegments,
+    );
+    expect(guide).toBeDefined();
+    const lineGuide = guide as LineSegments<
+      WireframeGeometry<CylinderGeometry>,
+      LineBasicMaterial
+    >;
+    expect(lineGuide.geometry).toBeInstanceOf(WireframeGeometry);
+    expect(lineGuide.material).toBeInstanceOf(LineBasicMaterial);
+    expect(lineGuide.material.color.getHexString()).toBe(
+      new Color('#1c4d4a').getHexString(),
+    );
+    expect(lineGuide.material).toMatchObject({
+      transparent: true,
+      opacity: 0.2,
+    });
+    expect(lineGuide.geometry.parameters.geometry.parameters).toMatchObject({
+      radiusTop: CYLINDER_RADIUS - 0.22,
+      radiusBottom: CYLINDER_RADIUS - 0.22,
+      height: ROWS * CELL_SIZE,
+      radialSegments: COLUMNS,
+      heightSegments: ROWS,
+      openEnded: true,
+    });
+    expect(
+      sceneRenderer.cylinderRoot.children.filter(
+        (child) => child instanceof InstancedMesh,
+      ),
+    ).toHaveLength(2);
+    sceneRenderer.dispose();
+  });
+
+  it('resizes from client dimensions and delegates rendering', () => {
+    const canvas = createCanvas(960, 540);
+    const sceneRenderer = new SceneRenderer(canvas);
+    const renderer = webgl.instances[0]!;
+    expect(renderer.setSize).toHaveBeenLastCalledWith(960, 540, false);
+    expect(sceneRenderer.camera.aspect).toBe(960 / 540);
+
+    Object.defineProperties(canvas, {
+      clientWidth: { configurable: true, value: 0 },
+      clientHeight: { configurable: true, value: 0 },
+    });
+    const projectionUpdate = vi.spyOn(
+      sceneRenderer.camera,
+      'updateProjectionMatrix',
+    );
+    sceneRenderer.resize();
+
+    expect(renderer.setSize).toHaveBeenLastCalledWith(1, 1, false);
+    expect(sceneRenderer.camera.aspect).toBe(1);
+    expect(projectionUpdate).toHaveBeenCalledOnce();
+
+    sceneRenderer.render();
+    expect(renderer.render).toHaveBeenCalledWith(
+      sceneRenderer.scene,
+      sceneRenderer.camera,
+    );
+    sceneRenderer.dispose();
+  });
+
+  it('rotates only while playing and updates both instance meshes', () => {
+    const sceneRenderer = new SceneRenderer(createCanvas());
+    const [boardMesh, pieceMesh] = sceneRenderer.cylinderRoot.children.filter(
+      (child) => child instanceof InstancedMesh,
+    ) as InstancedMesh[];
+    const rows = snapshot('playing').rows.map((row) => [...row]);
+    rows[0]![0] = { source: 'piece', material: 'jade' };
+    const playing: GameSnapshot = {
+      ...snapshot('playing', 0.75),
+      rows,
+      active: {
+        kind: 'O',
+        rotation: 0,
+        column: COLUMNS - 1,
+        row: 10,
+        material: 'gold',
+      },
+    };
+
+    sceneRenderer.update(playing, 2);
+    expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(1.5, 12);
+    expect(boardMesh!.count).toBe(1);
+    expect(pieceMesh!.count).toBe(4);
+
+    sceneRenderer.update(snapshot('paused', 10), 3);
+    expect(boardMesh!.count).toBe(0);
+    expect(pieceMesh!.count).toBe(0);
+    sceneRenderer.update(snapshot('gameOver', 10), 3);
+    expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(1.5, 12);
+    sceneRenderer.dispose();
+  });
+
+  it('disposes the line guide and renderer only once', () => {
+    const sceneRenderer = new SceneRenderer(createCanvas());
+    const renderer = webgl.instances[0]!;
+    const guide = sceneRenderer.cylinderRoot.children.find(
+      (child) => child instanceof LineSegments,
+    )! as LineSegments;
+    const geometryDispose = vi.spyOn(guide.geometry, 'dispose');
+    const material = guide.material as LineBasicMaterial;
+    const materialDispose = vi.spyOn(material, 'dispose');
+
+    sceneRenderer.dispose();
+    sceneRenderer.dispose();
+
+    expect(geometryDispose).toHaveBeenCalledOnce();
+    expect(materialDispose).toHaveBeenCalledOnce();
+    expect(renderer.dispose).toHaveBeenCalledOnce();
+  });
+});

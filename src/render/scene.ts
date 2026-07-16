@@ -1,0 +1,115 @@
+import {
+  ACESFilmicToneMapping,
+  AmbientLight,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  FogExp2,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  PerspectiveCamera,
+  Scene,
+  WebGLRenderer,
+  WireframeGeometry,
+} from 'three';
+
+import { COLUMNS, ROWS } from '../game/constants';
+import type { GameSnapshot } from '../game/types';
+import { BoardRenderer } from './board-renderer';
+import { CELL_SIZE, CYLINDER_RADIUS } from './cylinder-math';
+import { PieceRenderer } from './piece-renderer';
+
+export class SceneRenderer {
+  readonly scene = new Scene();
+  readonly camera = new PerspectiveCamera(42, 1, 0.1, 120);
+  readonly cylinderRoot = new Group();
+  readonly renderer: WebGLRenderer;
+
+  private readonly board = new BoardRenderer();
+  private readonly piece = new PieceRenderer();
+  private readonly guide: LineSegments<
+    WireframeGeometry<CylinderGeometry>,
+    LineBasicMaterial
+  >;
+  private disposed = false;
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    this.renderer = new WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+
+    const background = new Color('#070b0e');
+    this.scene.background = background;
+    this.scene.fog = new FogExp2(background, 0.018);
+
+    this.camera.position.set(0, 3, 42);
+    this.camera.lookAt(0, 0, 0);
+
+    this.scene.add(new AmbientLight('#87b9ad', 1.5));
+    const keyLight = new DirectionalLight('#ffd78a', 3.2);
+    keyLight.position.set(8, 18, 16);
+    this.scene.add(keyLight);
+
+    const cylinderGeometry = new CylinderGeometry(
+      CYLINDER_RADIUS - 0.22,
+      CYLINDER_RADIUS - 0.22,
+      ROWS * CELL_SIZE,
+      COLUMNS,
+      ROWS,
+      true,
+    );
+    const guideGeometry = new WireframeGeometry(cylinderGeometry);
+    cylinderGeometry.dispose();
+    const guideMaterial = new LineBasicMaterial({
+      color: '#1c4d4a',
+      opacity: 0.2,
+      transparent: true,
+    });
+    this.guide = new LineSegments(guideGeometry, guideMaterial);
+
+    this.cylinderRoot.add(this.guide, this.board.mesh, this.piece.mesh);
+    this.scene.add(this.cylinderRoot);
+    this.resize();
+  }
+
+  update(snapshot: GameSnapshot, deltaSeconds: number): void {
+    this.board.update(snapshot.rows);
+    this.piece.update(snapshot.active);
+
+    if (snapshot.phase === 'playing') {
+      this.cylinderRoot.rotation.y += snapshot.angularSpeed * deltaSeconds;
+    }
+  }
+
+  render(): void {
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  resize(): void {
+    const width = Math.max(1, this.canvas.clientWidth);
+    const height = Math.max(1, this.canvas.clientHeight);
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+
+    this.board.dispose();
+    this.piece.dispose();
+    this.guide.geometry.dispose();
+    this.guide.material.dispose();
+    this.renderer.dispose();
+  }
+}
