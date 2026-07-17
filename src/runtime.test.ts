@@ -38,6 +38,10 @@ interface EffectsDouble {
   update: ReturnType<typeof vi.fn>;
 }
 
+interface ControllerDouble {
+  dispose: ReturnType<typeof vi.fn>;
+}
+
 const capability = vi.hoisted(() => ({
   supported: true,
 }));
@@ -45,7 +49,10 @@ const capability = vi.hoisted(() => ({
 const doubles = vi.hoisted(() => ({
   effects: [] as EffectsDouble[],
   engines: [] as EngineDouble[],
+  keyboards: [] as ControllerDouble[],
   scenes: [] as SceneDouble[],
+  touches: [] as ControllerDouble[],
+  failStage: null as null | 'scene' | 'effects' | 'keyboard' | 'touch',
   stored: { highScore: 0, reducedMotion: false },
   load: vi.fn(),
   save: vi.fn(),
@@ -96,6 +103,9 @@ vi.mock('./render/scene', () => ({
     readonly update = vi.fn();
 
     constructor() {
+      if (doubles.failStage === 'scene') {
+        throw new Error('scene construction failed');
+      }
       doubles.scenes.push(this);
     }
   },
@@ -109,10 +119,63 @@ vi.mock('./render/effects', () => ({
     readonly update = vi.fn();
 
     constructor(readonly reducedMotion = false) {
+      if (doubles.failStage === 'effects') {
+        throw new Error('effects construction failed');
+      }
       doubles.effects.push(this);
     }
   },
 }));
+
+vi.mock('./input/keyboard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./input/keyboard')>();
+
+  return {
+    ...actual,
+    KeyboardController: class {
+      private readonly delegate: InstanceType<
+        typeof actual.KeyboardController
+      >;
+      readonly dispose = vi.fn(() => this.delegate.dispose());
+
+      constructor(target: Window, dispatch: (action: GameAction) => void) {
+        if (doubles.failStage === 'keyboard') {
+          throw new Error('keyboard construction failed');
+        }
+        this.delegate = new actual.KeyboardController(target, dispatch);
+        doubles.keyboards.push(this);
+      }
+    },
+  };
+});
+
+vi.mock('./input/touch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./input/touch')>();
+
+  return {
+    ...actual,
+    TouchController: class {
+      private readonly delegate: InstanceType<typeof actual.TouchController>;
+      readonly dispose = vi.fn(() => this.delegate.dispose());
+
+      constructor(
+        surface: HTMLElement,
+        controls: HTMLElement,
+        dispatch: (action: GameAction) => void,
+      ) {
+        if (doubles.failStage === 'touch') {
+          throw new Error('touch construction failed');
+        }
+        this.delegate = new actual.TouchController(
+          surface,
+          controls,
+          dispatch,
+        );
+        doubles.touches.push(this);
+      }
+    },
+  };
+});
 
 vi.mock('./storage', () => ({
   loadStoredState: doubles.load,
@@ -141,7 +204,10 @@ describe('startGame', () => {
     capability.supported = true;
     doubles.effects.length = 0;
     doubles.engines.length = 0;
+    doubles.keyboards.length = 0;
     doubles.scenes.length = 0;
+    doubles.touches.length = 0;
+    doubles.failStage = null;
     doubles.stored = { highScore: 0, reducedMotion: false };
     doubles.load.mockReset().mockImplementation(() => ({ ...doubles.stored }));
     doubles.save.mockReset();
@@ -226,6 +292,109 @@ describe('startGame', () => {
 
     runtime!.dispose();
   });
+
+  it('validates the complete HUD before allocating GPU resources', () => {
+    const root = createAppShell(document);
+    root.querySelector('[data-score]')!.remove();
+
+    expect(() => new GameRuntime(root)).toThrow(
+      'Missing HUD element: [data-score]',
+    );
+    expect(doubles.scenes).toHaveLength(0);
+    expect(doubles.effects).toHaveLength(0);
+    expect(window.__TETRIS_TEST__).toBeUndefined();
+  });
+
+  it.each([
+    { stage: 'scene', scenes: 0, effects: 0, keyboards: 0 },
+    { stage: 'effects', scenes: 1, effects: 0, keyboards: 0 },
+    { stage: 'keyboard', scenes: 1, effects: 1, keyboards: 0 },
+    { stage: 'touch', scenes: 1, effects: 1, keyboards: 1 },
+  ] as const)(
+    'rolls back acquired resources when $stage construction fails',
+    ({ stage, scenes, effects, keyboards }) => {
+      doubles.failStage = stage;
+
+      const runtime = startGame(document);
+      const root = document.querySelector<HTMLElement>('#app')!;
+
+      expect(runtime).toBeNull();
+      expect(root.dataset.webglError).toBe('true');
+      expect(root.querySelector('[data-status]')?.textContent).toBe(
+        'WebGL 初始化失败，请重新加载页面后重试。',
+      );
+      expect(doubles.scenes).toHaveLength(scenes);
+      expect(doubles.effects).toHaveLength(effects);
+      expect(doubles.keyboards).toHaveLength(keyboards);
+      expect(doubles.touches).toHaveLength(0);
+      if (scenes === 1) {
+        expect(doubles.scenes[0]?.dispose).toHaveBeenCalledOnce();
+      }
+      if (effects === 1) {
+        expect(doubles.effects[0]?.dispose).toHaveBeenCalledOnce();
+      }
+      if (keyboards === 1) {
+        expect(doubles.keyboards[0]?.dispose).toHaveBeenCalledOnce();
+      }
+      if (effects === 1) {
+        const remove = doubles.scenes[0]!.cylinderRoot.remove;
+        expect(remove).toHaveBeenCalledWith(
+          doubles.effects[0]?.group,
+        );
+        expect(remove.mock.invocationCallOrder[0]).toBeLessThan(
+          doubles.effects[0]!.dispose.mock.invocationCallOrder[0]!,
+        );
+        expect(
+          doubles.effects[0]!.dispose.mock.invocationCallOrder[0],
+        ).toBeLessThan(
+          doubles.scenes[0]!.dispose.mock.invocationCallOrder[0]!,
+        );
+      }
+      expect(window.__TETRIS_TEST__).toBeUndefined();
+      expect(requestAnimationFrame).not.toHaveBeenCalled();
+
+      doubles.engines[0]?.dispatch.mockClear();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      root.querySelector<HTMLButtonElement>(
+        '[data-action="togglePause"]',
+      )!.click();
+      expect(doubles.engines[0]?.dispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('disposes a fully constructed runtime when animation startup fails', () => {
+    requestAnimationFrame.mockImplementationOnce(() => {
+      throw new Error('RAF unavailable');
+    });
+
+    const runtime = startGame(document);
+    const root = document.querySelector<HTMLElement>('#app')!;
+
+    expect(runtime).toBeNull();
+    expect(root.dataset.webglError).toBe('true');
+    expect(root.querySelector('[data-status]')?.textContent).toBe(
+      'WebGL 初始化失败，请重新加载页面后重试。',
+    );
+    expect(doubles.scenes[0]?.cylinderRoot.remove).toHaveBeenCalledWith(
+      doubles.effects[0]?.group,
+    );
+    expect(doubles.effects[0]?.dispose).toHaveBeenCalledOnce();
+    expect(doubles.scenes[0]?.dispose).toHaveBeenCalledOnce();
+    expect(doubles.keyboards[0]?.dispose).toHaveBeenCalledOnce();
+    expect(doubles.touches[0]?.dispose).toHaveBeenCalledOnce();
+    expect(
+      doubles.scenes[0]!.cylinderRoot.remove.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      doubles.effects[0]!.dispose.mock.invocationCallOrder[0]!,
+    );
+    expect(
+      doubles.effects[0]!.dispose.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      doubles.scenes[0]!.dispose.mock.invocationCallOrder[0]!,
+    );
+    expect(window.__TETRIS_TEST__).toBeUndefined();
+    expect(frames).toHaveLength(0);
+  });
 });
 
 describe('GameRuntime fixed-step loop', () => {
@@ -233,7 +402,10 @@ describe('GameRuntime fixed-step loop', () => {
     capability.supported = true;
     doubles.effects.length = 0;
     doubles.engines.length = 0;
+    doubles.keyboards.length = 0;
     doubles.scenes.length = 0;
+    doubles.touches.length = 0;
+    doubles.failStage = null;
     doubles.stored = { highScore: 0, reducedMotion: false };
     doubles.load.mockReset().mockImplementation(() => ({ ...doubles.stored }));
     doubles.save.mockReset();
@@ -317,6 +489,55 @@ describe('GameRuntime fixed-step loop', () => {
       expect(engine.update, `frame ${frame}`).toHaveBeenCalledTimes(frame);
     }
 
+    runtime.dispose();
+  });
+
+  it('matches ideal fixed-step counts across 5,000 frames at 144 Hz', () => {
+    const runtime = startGame(document)!;
+    const engine = doubles.engines[0]!;
+    let previousSteps = 0;
+
+    for (let frame = 1; frame <= 5_000; frame += 1) {
+      runNextFrame((frame * 1_000) / 144);
+      const steps = engine.update.mock.calls.length;
+      expect(steps - previousSteps, `frame ${frame}`).toBeLessThanOrEqual(1);
+      previousSteps = steps;
+    }
+
+    expect(engine.update).toHaveBeenCalledTimes(2_083);
+    runtime.dispose();
+  });
+
+  it('matches ideal counts with deterministic jitter around 120 Hz', () => {
+    const runtime = startGame(document)!;
+    const engine = doubles.engines[0]!;
+    let timestamp = 0;
+    let previousSteps = 0;
+
+    for (let frame = 1; frame <= 4_000; frame += 1) {
+      timestamp += FIXED_STEP_MS / 2 + (frame % 2 === 0 ? 0.25 : -0.25);
+      runNextFrame(timestamp);
+      const steps = engine.update.mock.calls.length;
+      expect(steps - previousSteps, `frame ${frame}`).toBeLessThanOrEqual(1);
+      previousSteps = steps;
+    }
+
+    expect(engine.update).toHaveBeenCalledTimes(2_000);
+    runtime.dispose();
+  });
+
+  it('ignores an out-of-order timestamp after forward progress without a burst', () => {
+    const runtime = startGame(document)!;
+    const engine = doubles.engines[0]!;
+
+    runNextFrame(FIXED_STEP_MS);
+    runNextFrame(FIXED_STEP_MS * 2);
+    const stepsBeforeRegression = engine.update.mock.calls.length;
+    runNextFrame(FIXED_STEP_MS);
+    expect(engine.update).toHaveBeenCalledTimes(stepsBeforeRegression);
+    runNextFrame(FIXED_STEP_MS * 3);
+
+    expect(engine.update).toHaveBeenCalledTimes(3);
     runtime.dispose();
   });
 
@@ -466,38 +687,147 @@ describe('GameRuntime fixed-step loop', () => {
     runtime.dispose();
   });
 
-  it('pauses once when hidden or context-lost and resizes on window or context restore', () => {
+  it('locks play and skips GPU paths until a lost context is restored', () => {
     const runtime = startGame(document)!;
     const engine = doubles.engines[0]!;
     const scene = doubles.scenes[0]!;
+    const effects = doubles.effects[0]!;
+    const root = document.querySelector<HTMLElement>('#app')!;
     const canvas = document.querySelector<HTMLCanvasElement>(
       '[data-game-canvas]',
     )!;
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
 
-    document.dispatchEvent(new Event('visibilitychange'));
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(engine.dispatch).toHaveBeenCalledTimes(1);
-    expect(engine.dispatch).toHaveBeenLastCalledWith('togglePause');
-    expect(engine.state.phase).toBe('paused');
-
-    engine.state.phase = 'playing';
     const lost = new Event('webglcontextlost', { cancelable: true });
     canvas.dispatchEvent(lost);
     expect(lost.defaultPrevented).toBe(true);
+    expect(root.dataset.webglContext).toBe('lost');
+    expect(root.querySelector('[data-status]')?.textContent).toBe(
+      'WebGL 上下文已丢失，游戏已暂停，正在等待恢复。',
+    );
+    expect(engine.dispatch).toHaveBeenCalledOnce();
+    expect(engine.state.phase).toBe('paused');
+
+    runtime.dispatch('togglePause');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    document.querySelector<HTMLButtonElement>(
+      '[data-action="togglePause"]',
+    )!.click();
+    expect(engine.dispatch).toHaveBeenCalledOnce();
+    expect(engine.state.phase).toBe('paused');
+
+    window.dispatchEvent(new Event('resize'));
+    window.__TETRIS_TEST__?.playEffect([3]);
+    expect(scene.resize).not.toHaveBeenCalled();
+    expect(effects.play).not.toHaveBeenCalled();
+
+    engine.state.score = 12;
+    runNextFrame(FIXED_STEP_MS);
+    runNextFrame(FIXED_STEP_MS * 2);
+    expect(scene.update).not.toHaveBeenCalled();
+    expect(scene.render).not.toHaveBeenCalled();
+    expect(effects.update).not.toHaveBeenCalled();
+    expect(doubles.save).toHaveBeenCalledOnce();
+    expect(root.querySelector('[data-status]')?.textContent).toBe(
+      'WebGL 上下文已丢失，游戏已暂停，正在等待恢复。',
+    );
+
+    now = 10_000;
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(scene.resize).toHaveBeenCalledOnce();
+    expect(root.dataset.webglContext).toBeUndefined();
+    expect(engine.state.phase).toBe('paused');
+
+    runtime.dispatch('togglePause');
+    expect(engine.dispatch).toHaveBeenCalledTimes(2);
+    expect(engine.state.phase).toBe('playing');
+    runNextFrame(now);
+    expect(engine.update).not.toHaveBeenCalled();
+    runNextFrame(now + FIXED_STEP_MS);
+    expect(engine.update).toHaveBeenCalledOnce();
+
+    runtime.dispose();
+  });
+
+  it('contains context-restore failure and preserves a locked paused game', () => {
+    const runtime = startGame(document)!;
+    const engine = doubles.engines[0]!;
+    const scene = doubles.scenes[0]!;
+    const root = document.querySelector<HTMLElement>('#app')!;
+    const canvas = root.querySelector<HTMLCanvasElement>(
+      '[data-game-canvas]',
+    )!;
+    engine.state.score = 73;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    scene.resize.mockImplementationOnce(() => {
+      throw new Error('restore failed');
+    });
+
+    expect(() => {
+      canvas.dispatchEvent(new Event('webglcontextrestored'));
+    }).not.toThrow();
+
+    expect(root.dataset.webglContext).toBe('restore-failed');
+    expect(root.querySelector('[data-status]')?.textContent).toBe(
+      'WebGL 恢复失败，请重新加载页面后重试。',
+    );
+    expect(window.__TETRIS_TEST__?.snapshot()).toMatchObject({
+      score: 73,
+      phase: 'paused',
+    });
+    engine.dispatch.mockClear();
+    runtime.dispatch('togglePause');
+    expect(engine.dispatch).not.toHaveBeenCalled();
+
+    runtime.dispose();
+  });
+
+  it('pauses once on blur without toggling paused, ended, or visibility-paused games', () => {
+    const runtime = startGame(document)!;
+    const engine = doubles.engines[0]!;
+
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('blur'));
+    expect(engine.dispatch).toHaveBeenCalledOnce();
+    expect(engine.state.phase).toBe('paused');
+
+    engine.state.phase = 'gameOver';
+    window.dispatchEvent(new Event('blur'));
+    expect(engine.dispatch).toHaveBeenCalledOnce();
+
+    engine.state.phase = 'playing';
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('blur'));
     expect(engine.dispatch).toHaveBeenCalledTimes(2);
     expect(engine.state.phase).toBe('paused');
 
-    const alreadyPaused = new Event('webglcontextlost', { cancelable: true });
-    canvas.dispatchEvent(alreadyPaused);
-    expect(alreadyPaused.defaultPrevented).toBe(true);
-    expect(engine.dispatch).toHaveBeenCalledTimes(2);
-
-    window.dispatchEvent(new Event('resize'));
-    canvas.dispatchEvent(new Event('webglcontextrestored'));
-    expect(scene.resize).toHaveBeenCalledTimes(2);
-
     runtime.dispose();
+    engine.dispatch.mockClear();
+    window.dispatchEvent(new Event('blur'));
+    expect(engine.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('listens for blur on the root owner window only', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const ownerDocument = iframe.contentDocument!;
+    const ownerWindow = iframe.contentWindow!;
+    ownerDocument.body.innerHTML = '<div id="app"></div>';
+    const runtime = new GameRuntime(createAppShell(ownerDocument));
+    const engine = doubles.engines[0]!;
+
+    window.dispatchEvent(new Event('blur'));
+    expect(engine.dispatch).not.toHaveBeenCalled();
+
+    ownerWindow.dispatchEvent(new Event('blur'));
+    expect(engine.dispatch).toHaveBeenCalledOnce();
+    expect(engine.state.phase).toBe('paused');
+
+    engine.state.phase = 'playing';
+    runtime.dispose();
+    ownerWindow.dispatchEvent(new Event('blur'));
+    expect(engine.dispatch).toHaveBeenCalledOnce();
+    iframe.remove();
   });
 
   it('removes all behavior, cancels one pending frame, and disposes exactly once', () => {
@@ -522,6 +852,14 @@ describe('GameRuntime fixed-step loop', () => {
     expect(frames).toHaveLength(0);
     expect(effects.dispose).toHaveBeenCalledOnce();
     expect(scene.dispose).toHaveBeenCalledOnce();
+    expect(scene.cylinderRoot.remove).toHaveBeenCalledOnce();
+    expect(scene.cylinderRoot.remove).toHaveBeenCalledWith(effects.group);
+    expect(
+      scene.cylinderRoot.remove.mock.invocationCallOrder[0],
+    ).toBeLessThan(effects.dispose.mock.invocationCallOrder[0]!);
+    expect(effects.dispose.mock.invocationCallOrder[0]).toBeLessThan(
+      scene.dispose.mock.invocationCallOrder[0]!,
+    );
     expect(window.__TETRIS_TEST__).toBeUndefined();
 
     engine.dispatch.mockClear();
@@ -580,6 +918,24 @@ describe('GameRuntime fixed-step loop', () => {
     firstRuntime.dispose();
     expect(window.__TETRIS_TEST__).toBe(secondHook);
     secondRuntime.dispose();
+    expect(window.__TETRIS_TEST__).toBeUndefined();
+  });
+
+  it('restores the previous test hook when the older runtime is still live', () => {
+    const firstRoot = createAppShell(document);
+    firstRoot.id = 'first-app';
+    const secondMount = document.createElement('div');
+    secondMount.id = 'app';
+    document.body.append(secondMount);
+    const secondRoot = createAppShell(document);
+    const firstRuntime = new GameRuntime(firstRoot);
+    const firstHook = window.__TETRIS_TEST__;
+    const secondRuntime = new GameRuntime(secondRoot);
+
+    secondRuntime.dispose();
+
+    expect(window.__TETRIS_TEST__).toBe(firstHook);
+    firstRuntime.dispose();
     expect(window.__TETRIS_TEST__).toBeUndefined();
   });
 

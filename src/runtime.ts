@@ -12,11 +12,24 @@ import { HUD } from './ui/hud';
 
 const WEBGL2_ERROR =
   '当前浏览器不支持 WebGL2，请使用最新版 Safari、Chrome 或 Edge。';
+const WEBGL_CONTEXT_LOST =
+  'WebGL 上下文已丢失，游戏已暂停，正在等待恢复。';
+const WEBGL_RESTORE_FAILED =
+  'WebGL 恢复失败，请重新加载页面后重试。';
+const WEBGL_INITIALIZATION_FAILED =
+  'WebGL 初始化失败，请重新加载页面后重试。';
 
 interface TetrisTestHook {
   snapshot: () => GameSnapshot;
   playEffect: (rows: number[]) => void;
 }
+
+interface TestHookEntry {
+  active: boolean;
+  previous: TetrisTestHook | undefined;
+}
+
+const testHookEntries = new WeakMap<TetrisTestHook, TestHookEntry>();
 
 declare global {
   interface Window {
@@ -33,10 +46,12 @@ function required<T extends Element>(root: ParentNode, selector: string): T {
 }
 
 export class GameRuntime {
+  private readonly root: HTMLElement;
   private readonly document: Document;
   private readonly view: Window;
   private readonly storage: Pick<Storage, 'getItem' | 'setItem'>;
   private readonly canvas: HTMLCanvasElement;
+  private readonly status: HTMLElement;
   private readonly scene: SceneRenderer;
   private effects: EffectsManager;
   private readonly hud: HUD;
@@ -53,10 +68,17 @@ export class GameRuntime {
   private reducedMotion: boolean;
   private running = false;
   private disposed = false;
+  private contextState: 'active' | 'lost' | 'restore-failed' = 'active';
+  private hookRegistered = false;
+  private previousTestHook: TetrisTestHook | undefined;
 
   private readonly testHook: TetrisTestHook = {
     snapshot: () => this.engine.snapshot(),
-    playEffect: (rows) => this.effects.play(rows),
+    playEffect: (rows) => {
+      if (!this.disposed && this.contextState === 'active') {
+        this.effects.play(rows);
+      }
+    },
   };
 
   private readonly onRestart = (): void => {
@@ -76,27 +98,44 @@ export class GameRuntime {
   };
 
   private readonly onResize = (): void => {
-    this.scene.resize();
+    if (this.contextState === 'active') {
+      this.scene.resize();
+    }
   };
 
   private readonly onVisibilityChange = (): void => {
-    if (
-      this.document.hidden &&
-      this.engine.snapshot().phase === 'playing'
-    ) {
-      this.engine.dispatch('togglePause');
+    if (this.document.hidden) {
+      this.pauseIfPlaying();
     }
+  };
+
+  private readonly onBlur = (): void => {
+    this.pauseIfPlaying();
   };
 
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault();
-    if (this.engine.snapshot().phase === 'playing') {
-      this.engine.dispatch('togglePause');
-    }
+    this.contextState = 'lost';
+    this.root.dataset.webglContext = 'lost';
+    this.status.textContent = WEBGL_CONTEXT_LOST;
+    this.resetTiming();
+    this.pauseIfPlaying();
   };
 
   private readonly onContextRestored = (): void => {
-    this.scene.resize();
+    try {
+      this.scene.resize();
+    } catch {
+      this.contextState = 'restore-failed';
+      this.root.dataset.webglContext = 'restore-failed';
+      this.status.textContent = WEBGL_RESTORE_FAILED;
+      this.resetTiming();
+      return;
+    }
+    this.contextState = 'active';
+    delete this.root.dataset.webglContext;
+    this.resetTiming();
+    this.hud.render(this.engine.snapshot(), this.highScore);
   };
 
   private readonly loop = (time: number): void => {
@@ -104,6 +143,32 @@ export class GameRuntime {
       return;
     }
     this.frame = null;
+
+    if (this.contextState !== 'active') {
+      this.lastTime = Math.max(this.lastTime, time);
+      this.accumulator = 0;
+      this.accumulatorCompensation = 0;
+      this.engine.drainEvents();
+      const snapshot = this.engine.snapshot();
+      if (snapshot.score > this.highScore) {
+        this.highScore = snapshot.score;
+        saveStoredState(
+          {
+            highScore: this.highScore,
+            reducedMotion: this.reducedMotion,
+          },
+          this.storage,
+        );
+      }
+      this.hud.render(snapshot, this.highScore);
+      this.status.textContent = this.contextState === 'lost'
+        ? WEBGL_CONTEXT_LOST
+        : WEBGL_RESTORE_FAILED;
+      if (!this.disposed && this.running) {
+        this.frame = this.view.requestAnimationFrame(this.loop);
+      }
+      return;
+    }
 
     const elapsed = Math.max(0, time - this.lastTime);
     if (time > this.lastTime) {
@@ -165,6 +230,7 @@ export class GameRuntime {
   };
 
   constructor(root: HTMLElement) {
+    this.root = root;
     this.canvas = required<HTMLCanvasElement>(root, '[data-game-canvas]');
     const touchSurface = required<HTMLElement>(root, '[data-touch-surface]');
     const touchControls = required<HTMLElement>(root, '[data-touch-controls]');
@@ -173,6 +239,7 @@ export class GameRuntime {
       '[data-reduced-motion]',
     );
     this.restartButton = required<HTMLButtonElement>(root, '[data-restart]');
+    this.status = required<HTMLElement>(root, '[data-status]');
 
     this.document = root.ownerDocument;
     const view = this.document.defaultView;
@@ -180,6 +247,7 @@ export class GameRuntime {
       throw new Error('Missing runtime window');
     }
     this.view = view;
+    this.hud = new HUD(root);
 
     this.storage = {
       getItem: (key) => this.view.localStorage.getItem(key),
@@ -190,36 +258,75 @@ export class GameRuntime {
     this.reducedMotion = stored.reducedMotion;
     this.reducedMotionInput.checked = stored.reducedMotion;
     this.engine = new GameEngine();
-    this.scene = new SceneRenderer(this.canvas);
-    this.effects = new EffectsManager(stored.reducedMotion);
-    this.scene.cylinderRoot.add(this.effects.group);
-    this.hud = new HUD(root);
-    this.keyboard = new KeyboardController(view, (action) => {
-      this.dispatch(action);
-    });
-    this.touch = new TouchController(
-      touchSurface,
-      touchControls,
-      (action) => {
+
+    let scene: SceneRenderer | undefined;
+    let effects: EffectsManager | undefined;
+    let keyboard: KeyboardController | undefined;
+    let touch: TouchController | undefined;
+    let effectsAttached = false;
+    try {
+      scene = new SceneRenderer(this.canvas);
+      effects = new EffectsManager(stored.reducedMotion);
+      scene.cylinderRoot.add(effects.group);
+      effectsAttached = true;
+      keyboard = new KeyboardController(view, (action) => {
         this.dispatch(action);
-      },
-    );
-    this.restartButton.addEventListener('click', this.onRestart);
-    this.reducedMotionInput.addEventListener(
-      'change',
-      this.onReducedMotionChange,
-    );
-    this.view.addEventListener('resize', this.onResize);
-    this.document.addEventListener(
-      'visibilitychange',
-      this.onVisibilityChange,
-    );
-    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
-    this.canvas.addEventListener(
-      'webglcontextrestored',
-      this.onContextRestored,
-    );
-    this.view.__TETRIS_TEST__ = this.testHook;
+      });
+      touch = new TouchController(
+        touchSurface,
+        touchControls,
+        (action) => {
+          this.dispatch(action);
+        },
+      );
+      this.scene = scene;
+      this.effects = effects;
+      this.keyboard = keyboard;
+      this.touch = touch;
+      this.restartButton.addEventListener('click', this.onRestart);
+      this.reducedMotionInput.addEventListener(
+        'change',
+        this.onReducedMotionChange,
+      );
+      this.view.addEventListener('resize', this.onResize);
+      this.view.addEventListener('blur', this.onBlur);
+      this.document.addEventListener(
+        'visibilitychange',
+        this.onVisibilityChange,
+      );
+      this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+      this.canvas.addEventListener(
+        'webglcontextrestored',
+        this.onContextRestored,
+      );
+      this.registerTestHook();
+    } catch (error) {
+      this.restartButton.removeEventListener('click', this.onRestart);
+      this.reducedMotionInput.removeEventListener(
+        'change',
+        this.onReducedMotionChange,
+      );
+      this.view.removeEventListener('resize', this.onResize);
+      this.view.removeEventListener('blur', this.onBlur);
+      this.document.removeEventListener(
+        'visibilitychange',
+        this.onVisibilityChange,
+      );
+      this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+      this.canvas.removeEventListener(
+        'webglcontextrestored',
+        this.onContextRestored,
+      );
+      touch?.dispose();
+      keyboard?.dispose();
+      if (effectsAttached && effects && scene) {
+        scene.cylinderRoot.remove(effects.group);
+      }
+      effects?.dispose();
+      scene?.dispose();
+      this.releaseTestHook();
+      throw error;
+    }
   }
 
   start(): void {
@@ -232,20 +339,27 @@ export class GameRuntime {
   }
 
   dispatch(action: GameAction): void {
-    if (!this.disposed) {
+    if (
+      !this.disposed &&
+      !(action === 'togglePause' && this.contextState !== 'active')
+    ) {
       this.engine.dispatch(action);
     }
   }
 
   restart(): void {
-    if (this.disposed) {
+    if (this.disposed || this.contextState !== 'active') {
       return;
     }
     this.engine = new GameEngine();
+    this.resetTiming();
+    this.replaceEffects();
+  }
+
+  private resetTiming(): void {
     this.accumulator = 0;
     this.accumulatorCompensation = 0;
     this.lastTime = this.view.performance.now();
-    this.replaceEffects();
   }
 
   private replaceEffects(): void {
@@ -273,6 +387,7 @@ export class GameRuntime {
       this.onReducedMotionChange,
     );
     this.view.removeEventListener('resize', this.onResize);
+    this.view.removeEventListener('blur', this.onBlur);
     this.document.removeEventListener(
       'visibilitychange',
       this.onVisibilityChange,
@@ -282,10 +397,53 @@ export class GameRuntime {
       'webglcontextrestored',
       this.onContextRestored,
     );
+    this.scene.cylinderRoot.remove(this.effects.group);
     this.effects.dispose();
     this.scene.dispose();
-    if (this.view.__TETRIS_TEST__ === this.testHook) {
+    this.releaseTestHook();
+  }
+
+  private registerTestHook(): void {
+    this.previousTestHook = this.view.__TETRIS_TEST__;
+    testHookEntries.set(this.testHook, {
+      active: true,
+      previous: this.previousTestHook,
+    });
+    this.view.__TETRIS_TEST__ = this.testHook;
+    this.hookRegistered = true;
+  }
+
+  private releaseTestHook(): void {
+    if (!this.hookRegistered) {
+      return;
+    }
+    this.hookRegistered = false;
+    const ownEntry = testHookEntries.get(this.testHook);
+    if (ownEntry) {
+      ownEntry.active = false;
+    }
+    if (this.view.__TETRIS_TEST__ !== this.testHook) {
+      return;
+    }
+
+    let previous = this.previousTestHook;
+    while (previous) {
+      const previousEntry = testHookEntries.get(previous);
+      if (!previousEntry || previousEntry.active) {
+        break;
+      }
+      previous = previousEntry.previous;
+    }
+    if (previous) {
+      this.view.__TETRIS_TEST__ = previous;
+    } else {
       delete this.view.__TETRIS_TEST__;
+    }
+  }
+
+  private pauseIfPlaying(): void {
+    if (this.engine.snapshot().phase === 'playing') {
+      this.engine.dispatch('togglePause');
     }
   }
 }
@@ -298,7 +456,16 @@ export function startGame(doc: Document = document): GameRuntime | null {
     return null;
   }
 
-  const runtime = new GameRuntime(root);
-  runtime.start();
-  return runtime;
+  let runtime: GameRuntime | undefined;
+  try {
+    runtime = new GameRuntime(root);
+    runtime.start();
+    return runtime;
+  } catch {
+    runtime?.dispose();
+    required<HTMLElement>(root, '[data-status]').textContent =
+      WEBGL_INITIALIZATION_FAILED;
+    root.dataset.webglError = 'true';
+    return null;
+  }
 }

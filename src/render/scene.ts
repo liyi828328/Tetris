@@ -20,14 +20,72 @@ import { BoardRenderer } from './board-renderer';
 import { CELL_SIZE, CYLINDER_RADIUS } from './cylinder-math';
 import { PieceRenderer } from './piece-renderer';
 
+const WEBGL_RENDERER_CONTEXT_EVENTS = new Set([
+  'webglcontextlost',
+  'webglcontextrestored',
+  'webglcontextcreationerror',
+]);
+
+interface CapturedCanvasListener {
+  listener: EventListenerOrEventListenerObject;
+  options: AddEventListenerOptions | boolean | undefined;
+  type: string;
+}
+
+function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
+  const capturedListeners: CapturedCanvasListener[] = [];
+  const ownAddEventListener = Object.getOwnPropertyDescriptor(
+    canvas,
+    'addEventListener',
+  );
+  const addEventListener = canvas.addEventListener;
+  const capturingAddEventListener = (
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: AddEventListenerOptions | boolean,
+  ): void => {
+    if (WEBGL_RENDERER_CONTEXT_EVENTS.has(type)) {
+      capturedListeners.push({ listener, options, type });
+    }
+    addEventListener.call(canvas, type, listener, options);
+  };
+
+  Object.defineProperty(canvas, 'addEventListener', {
+    configurable: true,
+    value: capturingAddEventListener,
+    writable: true,
+  });
+
+  try {
+    return new WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+  } catch (error) {
+    for (let index = capturedListeners.length - 1; index >= 0; index -= 1) {
+      const { listener, options, type } = capturedListeners[index]!;
+      canvas.removeEventListener(type, listener, options);
+    }
+    throw error;
+  } finally {
+    if (ownAddEventListener) {
+      Object.defineProperty(canvas, 'addEventListener', ownAddEventListener);
+    } else {
+      Reflect.deleteProperty(canvas, 'addEventListener');
+    }
+  }
+}
+
 export class SceneRenderer {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(42, 1, 0.1, 120);
   readonly cylinderRoot = new Group();
   readonly renderer: WebGLRenderer;
 
-  private readonly board = new BoardRenderer();
-  private readonly piece = new PieceRenderer();
+  private readonly board: BoardRenderer;
+  private readonly piece: PieceRenderer;
   private readonly guide: LineSegments<
     WireframeGeometry<CylinderGeometry>,
     LineBasicMaterial
@@ -35,47 +93,69 @@ export class SceneRenderer {
   private disposed = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: true,
-      powerPreference: 'high-performance',
-    });
-    this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer = createRenderer(canvas);
+    let board: BoardRenderer | undefined;
+    let piece: PieceRenderer | undefined;
+    try {
+      board = new BoardRenderer();
+      piece = new PieceRenderer();
+    } catch (error) {
+      piece?.dispose();
+      board?.dispose();
+      this.renderer.dispose();
+      throw error;
+    }
+    this.board = board;
+    this.piece = piece;
+    let cylinderGeometry: CylinderGeometry | undefined;
+    let guideGeometry: WireframeGeometry<CylinderGeometry> | undefined;
+    let guideMaterial: LineBasicMaterial | undefined;
+    try {
+      this.renderer.toneMapping = ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.1;
 
-    const background = new Color('#070b0e');
-    this.scene.background = background;
-    this.scene.fog = new FogExp2(background, 0.018);
+      const background = new Color('#070b0e');
+      this.scene.background = background;
+      this.scene.fog = new FogExp2(background, 0.018);
 
-    this.camera.position.set(0, 3, 42);
-    this.camera.lookAt(0, 0, 0);
+      this.camera.position.set(0, 3, 42);
+      this.camera.lookAt(0, 0, 0);
 
-    this.scene.add(new AmbientLight('#87b9ad', 1.5));
-    const keyLight = new DirectionalLight('#ffd78a', 3.2);
-    keyLight.position.set(8, 18, 16);
-    this.scene.add(keyLight);
+      this.scene.add(new AmbientLight('#87b9ad', 1.5));
+      const keyLight = new DirectionalLight('#ffd78a', 3.2);
+      keyLight.position.set(8, 18, 16);
+      this.scene.add(keyLight);
 
-    const cylinderGeometry = new CylinderGeometry(
-      CYLINDER_RADIUS - 0.22,
-      CYLINDER_RADIUS - 0.22,
-      ROWS * CELL_SIZE,
-      COLUMNS,
-      ROWS,
-      true,
-    );
-    const guideGeometry = new WireframeGeometry(cylinderGeometry);
-    cylinderGeometry.dispose();
-    const guideMaterial = new LineBasicMaterial({
-      color: '#1c4d4a',
-      opacity: 0.2,
-      transparent: true,
-    });
-    this.guide = new LineSegments(guideGeometry, guideMaterial);
+      cylinderGeometry = new CylinderGeometry(
+        CYLINDER_RADIUS - 0.22,
+        CYLINDER_RADIUS - 0.22,
+        ROWS * CELL_SIZE,
+        COLUMNS,
+        ROWS,
+        true,
+      );
+      guideGeometry = new WireframeGeometry(cylinderGeometry);
+      cylinderGeometry.dispose();
+      cylinderGeometry = undefined;
+      guideMaterial = new LineBasicMaterial({
+        color: '#1c4d4a',
+        opacity: 0.2,
+        transparent: true,
+      });
+      this.guide = new LineSegments(guideGeometry, guideMaterial);
 
-    this.cylinderRoot.add(this.guide, this.board.mesh, this.piece.mesh);
-    this.scene.add(this.cylinderRoot);
-    this.resize();
+      this.cylinderRoot.add(this.guide, this.board.mesh, this.piece.mesh);
+      this.scene.add(this.cylinderRoot);
+      this.resize();
+    } catch (error) {
+      cylinderGeometry?.dispose();
+      guideGeometry?.dispose();
+      guideMaterial?.dispose();
+      this.piece.dispose();
+      this.board.dispose();
+      this.renderer.dispose();
+      throw error;
+    }
   }
 
   update(snapshot: GameSnapshot, deltaSeconds: number): void {

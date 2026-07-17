@@ -13,6 +13,19 @@ interface RendererDouble {
 
 const webgl = vi.hoisted(() => ({
   instances: [] as RendererDouble[],
+  constructionListeners: [] as Array<{
+    listener: EventListener;
+    type: string;
+  }>,
+  failConstruction: false,
+  failResize: false,
+}));
+
+const sceneResources = vi.hoisted(() => ({
+  failPieceConstruction: false,
+  pieces: [] as Array<{
+    dispose: ReturnType<typeof vi.fn>;
+  }>,
 }));
 
 vi.mock('three', async (importOriginal) => {
@@ -24,17 +37,62 @@ vi.mock('three', async (importOriginal) => {
     toneMappingExposure = 1;
     readonly dispose = vi.fn();
     readonly render = vi.fn();
-    readonly setSize = vi.fn();
+    readonly setSize = vi.fn(() => {
+      if (webgl.failResize) {
+        throw new Error('renderer resize failed');
+      }
+    });
     readonly setPixelRatio = vi.fn((ratio: number) => {
       this.pixelRatio = ratio;
     });
 
     constructor(readonly parameters: Record<string, unknown>) {
+      if (webgl.failConstruction) {
+        const canvas = parameters.canvas as HTMLCanvasElement;
+        for (const type of [
+          'webglcontextlost',
+          'webglcontextrestored',
+          'webglcontextcreationerror',
+        ]) {
+          const listener = vi.fn();
+          canvas.addEventListener(type, listener, false);
+          webgl.constructionListeners.push({ listener, type });
+        }
+        throw new Error('renderer construction failed');
+      }
       webgl.instances.push(this);
     }
   }
 
   return { ...actual, WebGLRenderer: WebGLRendererDouble };
+});
+
+vi.mock('./piece-renderer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./piece-renderer')>();
+
+  return {
+    ...actual,
+    PieceRenderer: class {
+      private readonly delegate: InstanceType<typeof actual.PieceRenderer>;
+      readonly mesh;
+      readonly dispose = vi.fn(() => this.delegate.dispose());
+
+      constructor() {
+        if (sceneResources.failPieceConstruction) {
+          throw new Error('piece construction failed');
+        }
+        this.delegate = new actual.PieceRenderer();
+        this.mesh = this.delegate.mesh;
+        sceneResources.pieces.push(this);
+      }
+
+      update(...args: Parameters<InstanceType<
+        typeof actual.PieceRenderer
+      >['update']>): void {
+        this.delegate.update(...args);
+      }
+    },
+  };
 });
 
 import {
@@ -53,6 +111,7 @@ import {
 
 import { COLUMNS, ROWS } from '../game/constants';
 import type { Cell, GamePhase, GameSnapshot } from '../game/types';
+import { BoardRenderer } from './board-renderer';
 import { CELL_SIZE, CYLINDER_RADIUS } from './cylinder-math';
 import { SceneRenderer } from './scene';
 
@@ -95,6 +154,11 @@ function createCanvas(width = 800, height = 400): HTMLCanvasElement {
 
 beforeEach(() => {
   webgl.instances.length = 0;
+  webgl.constructionListeners.length = 0;
+  webgl.failConstruction = false;
+  webgl.failResize = false;
+  sceneResources.failPieceConstruction = false;
+  sceneResources.pieces.length = 0;
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
     fakeContext(),
   );
@@ -106,6 +170,52 @@ afterEach(() => {
 });
 
 describe('SceneRenderer', () => {
+  it('removes renderer listeners and allocates no scene resources when construction fails', () => {
+    const canvas = createCanvas();
+    const getContext = vi.mocked(HTMLCanvasElement.prototype.getContext);
+    const removeEventListener = vi.spyOn(canvas, 'removeEventListener');
+    webgl.failConstruction = true;
+
+    expect(() => new SceneRenderer(canvas)).toThrow(
+      'renderer construction failed',
+    );
+    expect(getContext).not.toHaveBeenCalled();
+    expect(sceneResources.pieces).toHaveLength(0);
+    expect(removeEventListener).toHaveBeenCalledTimes(3);
+    for (const { listener, type } of webgl.constructionListeners) {
+      expect(removeEventListener).toHaveBeenCalledWith(type, listener, false);
+    }
+  });
+
+  it('disposes the renderer and board when piece construction fails', () => {
+    const boardDispose = vi.spyOn(BoardRenderer.prototype, 'dispose');
+    sceneResources.failPieceConstruction = true;
+
+    expect(() => new SceneRenderer(createCanvas())).toThrow(
+      'piece construction failed',
+    );
+
+    expect(boardDispose).toHaveBeenCalledOnce();
+    expect(webgl.instances[0]?.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('disposes every acquired scene resource when initial resize fails', () => {
+    const boardDispose = vi.spyOn(BoardRenderer.prototype, 'dispose');
+    const guideDispose = vi.spyOn(WireframeGeometry.prototype, 'dispose');
+    const materialDispose = vi.spyOn(LineBasicMaterial.prototype, 'dispose');
+    webgl.failResize = true;
+
+    expect(() => new SceneRenderer(createCanvas())).toThrow(
+      'renderer resize failed',
+    );
+
+    expect(boardDispose).toHaveBeenCalledOnce();
+    expect(sceneResources.pieces[0]?.dispose).toHaveBeenCalledOnce();
+    expect(guideDispose).toHaveBeenCalledOnce();
+    expect(materialDispose).toHaveBeenCalledOnce();
+    expect(webgl.instances[0]?.dispose).toHaveBeenCalledOnce();
+  });
+
   it('composes the specified camera, atmosphere, lights, and line guide', () => {
     const canvas = createCanvas();
     const sceneRenderer = new SceneRenderer(canvas);
@@ -288,6 +398,7 @@ describe('SceneRenderer', () => {
   });
 
   it('disposes the line guide and renderer only once', () => {
+    const boardDispose = vi.spyOn(BoardRenderer.prototype, 'dispose');
     const sceneRenderer = new SceneRenderer(createCanvas());
     const renderer = webgl.instances[0]!;
     const guide = sceneRenderer.cylinderRoot.children.find(
@@ -300,6 +411,8 @@ describe('SceneRenderer', () => {
     sceneRenderer.dispose();
     sceneRenderer.dispose();
 
+    expect(boardDispose).toHaveBeenCalledOnce();
+    expect(sceneResources.pieces[0]?.dispose).toHaveBeenCalledOnce();
     expect(geometryDispose).toHaveBeenCalledOnce();
     expect(materialDispose).toHaveBeenCalledOnce();
     expect(renderer.dispose).toHaveBeenCalledOnce();
