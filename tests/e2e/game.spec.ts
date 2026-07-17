@@ -294,6 +294,13 @@ test('@mobile short landscape coarse layout keeps controls and content in view',
   await expectSpeedControlAboveTouchControls(page);
   await expectControlsInsideViewport(page);
   await expectNoHorizontalOverflow(page);
+  const rightHudBox = await page.locator('.hud--right').boundingBox();
+  const touchControlsBox = await page.locator('[data-touch-controls]')
+    .boundingBox();
+  expect(rightHudBox).not.toBeNull();
+  expect(touchControlsBox).not.toBeNull();
+  expect(rightHudBox!.y + rightHudBox!.height)
+    .toBeLessThanOrEqual(touchControlsBox!.y + 0.5);
   const viewport = page.viewportSize()!;
   for (const selector of ['.game-stage', '.hud--left', '.hud--right']) {
     const box = await page.locator(selector).boundingBox();
