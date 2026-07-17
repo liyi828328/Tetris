@@ -79,6 +79,30 @@ async function expectControlsInsideViewport(page: Page): Promise<void> {
   }
 }
 
+async function expectMobileScoresSeparated(page: Page): Promise<void> {
+  const metrics = await page.locator(
+    '[data-score], [data-high-score]',
+  ).evaluateAll((elements) => elements.map((element) => {
+    const range = element.ownerDocument.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect();
+    return {
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+      textLeft: text.left,
+      textRight: text.right,
+    };
+  }));
+
+  expect(metrics).toHaveLength(2);
+  for (const value of metrics) {
+    expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth);
+  }
+  expect(metrics[0]!.textRight + 4).toBeLessThanOrEqual(
+    metrics[1]!.textLeft,
+  );
+}
+
 test('@desktop keyboard controls move, rotate, hard drop once, and pause', async ({ page }) => {
   await installDeterministicRandom(page);
   await openGame(page);
@@ -166,6 +190,7 @@ test('@mobile portrait touch controls, swipe, layout, and actions work', async (
   await expect(buttons).toHaveText(['顺转', '逆转', '硬降', '暂停']);
   await expectControlsInsideViewport(page);
   await expectNoHorizontalOverflow(page);
+  await expectMobileScoresSeparated(page);
 
   const initialColumn = (await snapshot(page)).active!.column;
   const surface = page.locator('[data-touch-surface]');
@@ -307,6 +332,13 @@ test('@desktop approved full-screen composition matches its snapshot', async ({ 
 
   await expect(page.locator('.game-shell')).toHaveScreenshot(
     'desktop-game-shell.png',
+    {
+      animations: 'disabled',
+      maxDiffPixelRatio: 0.02,
+    },
+  );
+  await expect(page.locator('[data-game-canvas]')).toHaveScreenshot(
+    'desktop-game-canvas.png',
     {
       animations: 'disabled',
       maxDiffPixelRatio: 0.02,

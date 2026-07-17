@@ -39,12 +39,12 @@ describe('PieceRenderer', () => {
     });
     expect(renderer.mesh.material).toMatchObject({
       roughness: 0.24,
-      metalness: 0.36,
-      emissiveIntensity: 0.5,
-      vertexColors: true,
+      metalness: 0.3,
+      emissiveIntensity: 0.65,
+      vertexColors: false,
     });
     expect(renderer.mesh.material.emissive.getHexString()).toBe(
-      new Color('#163d38').getHexString(),
+      new Color('#1c5148').getHexString(),
     );
     renderer.dispose();
   });

@@ -234,10 +234,11 @@ export class GameEngine {
     this.events.push({ type: 'pieceLocked' });
     this.lockedSinceInjection += 1;
 
-    const clearBatches: number[][] = [];
+    let clearedThisLock = false;
     const firstBatch = clearFullRings(this.grid);
     if (firstBatch.length > 0) {
-      clearBatches.push(firstBatch);
+      this.resolveClear(firstBatch, true);
+      clearedThisLock = true;
     }
 
     if (this.lockedSinceInjection >= injectionInterval(this.level)) {
@@ -255,28 +256,12 @@ export class GameEngine {
 
       const secondBatch = clearFullRings(this.grid);
       if (secondBatch.length > 0) {
-        clearBatches.push(secondBatch);
+        this.resolveClear(secondBatch, !clearedThisLock);
+        clearedThisLock = true;
       }
     }
 
-    for (const rows of clearBatches) {
-      this.events.push({ type: 'ringsCleared', rows });
-    }
-
-    const cleared = clearBatches.reduce(
-      (total, rows) => total + rows.length,
-      0,
-    );
-    if (cleared > 0) {
-      this.combo += 1;
-      this.score += scoreForClear(cleared, this.level, this.combo);
-      this.totalCleared += cleared;
-      const nextLevel = levelForCleared(this.totalCleared);
-      if (nextLevel !== this.level) {
-        this.level = nextLevel;
-        this.events.push({ type: 'levelChanged', level: this.level });
-      }
-    } else {
+    if (!clearedThisLock) {
       this.combo = 0;
     }
 
@@ -288,6 +273,20 @@ export class GameEngine {
     this.gravityCompensation = 0;
     if (!canPlace(this.grid, this.active)) {
       this.endGame();
+    }
+  }
+
+  private resolveClear(rows: number[], startsCombo: boolean): void {
+    if (startsCombo) {
+      this.combo += 1;
+    }
+    this.events.push({ type: 'ringsCleared', rows });
+    this.score += scoreForClear(rows.length, this.level, this.combo);
+    this.totalCleared += rows.length;
+    const nextLevel = levelForCleared(this.totalCleared);
+    if (nextLevel !== this.level) {
+      this.level = nextLevel;
+      this.events.push({ type: 'levelChanged', level: this.level });
     }
   }
 

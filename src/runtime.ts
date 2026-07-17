@@ -127,6 +127,7 @@ export class GameRuntime {
     this.contextState = 'lost';
     this.root.dataset.webglContext = 'lost';
     this.status.textContent = WEBGL_CONTEXT_LOST;
+    this.scene.setCameraShake(0, 0);
     this.resetTiming();
     this.pauseIfPlaying();
   };
@@ -281,7 +282,11 @@ export class GameRuntime {
     let effectsAttached = false;
     try {
       scene = new SceneRenderer(this.canvas);
-      effects = new EffectsManager(stored.reducedMotion);
+      const effectsScene = scene;
+      effects = new EffectsManager(
+        stored.reducedMotion,
+        (x, y) => effectsScene.setCameraShake(x, y),
+      );
       scene.cylinderRoot.add(effects.group);
       effectsAttached = true;
       keyboard = new KeyboardController(view, (action) => {
@@ -380,7 +385,10 @@ export class GameRuntime {
   private replaceEffects(): void {
     this.scene.cylinderRoot.remove(this.effects.group);
     this.effects.dispose();
-    this.effects = new EffectsManager(this.reducedMotion);
+    this.effects = new EffectsManager(
+      this.reducedMotion,
+      (x, y) => this.scene.setCameraShake(x, y),
+    );
     this.effectsReducedMotion = this.reducedMotion;
     this.scene.cylinderRoot.add(this.effects.group);
   }

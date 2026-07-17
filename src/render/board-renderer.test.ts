@@ -69,8 +69,8 @@ describe('BoardRenderer', () => {
     });
     expect(renderer.mesh.material).toMatchObject({
       roughness: 0.42,
-      metalness: 0.58,
-      vertexColors: true,
+      metalness: 0.52,
+      vertexColors: false,
     });
     expect(renderer.mesh.material.map).toBeInstanceOf(CanvasTexture);
     renderer.dispose();

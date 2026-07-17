@@ -14,7 +14,7 @@ import {
   WireframeGeometry,
 } from 'three';
 
-import { COLUMNS, ROWS } from '../game/constants';
+import { COLUMNS, ROWS, SPAWN_COLUMN } from '../game/constants';
 import type { GameSnapshot } from '../game/types';
 import { BoardRenderer } from './board-renderer';
 import { CELL_SIZE, CYLINDER_RADIUS } from './cylinder-math';
@@ -25,6 +25,10 @@ const WEBGL_RENDERER_CONTEXT_EVENTS = [
   'webglcontextrestored',
   'webglcontextcreationerror',
 ] as const;
+const CAMERA_X = 0;
+const CAMERA_Y = 3;
+const CAMERA_Z = 48;
+const MAX_CAMERA_SHAKE = 0.08;
 
 interface CapturedCanvasListener {
   listener: EventListenerOrEventListenerObject;
@@ -226,17 +230,19 @@ export class SceneRenderer {
     let guideMaterial: LineBasicMaterial | undefined;
     try {
       this.renderer.toneMapping = ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.1;
+      this.renderer.toneMappingExposure = 1.15;
 
       const background = new Color('#070b0e');
       this.scene.background = background;
-      this.scene.fog = new FogExp2(background, 0.018);
+      this.scene.fog = new FogExp2(background, 0.014);
 
-      this.camera.position.set(0, 3, 42);
+      this.camera.position.set(CAMERA_X, CAMERA_Y, CAMERA_Z);
       this.camera.lookAt(0, 0, 0);
+      this.cylinderRoot.rotation.y =
+        -(SPAWN_COLUMN / COLUMNS) * Math.PI * 2;
 
-      this.scene.add(new AmbientLight('#87b9ad', 1.5));
-      const keyLight = new DirectionalLight('#ffd78a', 3.2);
+      this.scene.add(new AmbientLight('#87b9ad', 1.8));
+      const keyLight = new DirectionalLight('#ffd78a', 3.6);
       keyLight.position.set(8, 18, 16);
       this.scene.add(keyLight);
 
@@ -252,8 +258,8 @@ export class SceneRenderer {
       cylinderGeometry.dispose();
       cylinderGeometry = undefined;
       guideMaterial = new LineBasicMaterial({
-        color: '#1c4d4a',
-        opacity: 0.2,
+        color: '#275f5a',
+        opacity: 0.28,
         transparent: true,
       });
       this.guide = new LineSegments(guideGeometry, guideMaterial);
@@ -279,6 +285,21 @@ export class SceneRenderer {
     if (snapshot.phase === 'playing') {
       this.cylinderRoot.rotation.y += snapshot.angularSpeed * deltaSeconds;
     }
+  }
+
+  setCameraShake(x: number, y: number): void {
+    const offsetX = Number.isFinite(x)
+      ? Math.max(-MAX_CAMERA_SHAKE, Math.min(MAX_CAMERA_SHAKE, x))
+      : 0;
+    const offsetY = Number.isFinite(y)
+      ? Math.max(-MAX_CAMERA_SHAKE, Math.min(MAX_CAMERA_SHAKE, y))
+      : 0;
+    this.camera.position.set(
+      CAMERA_X + offsetX,
+      CAMERA_Y + offsetY,
+      CAMERA_Z,
+    );
+    this.camera.lookAt(0, 0, 0);
   }
 
   render(): void {

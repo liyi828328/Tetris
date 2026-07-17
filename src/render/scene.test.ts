@@ -124,7 +124,7 @@ import {
   WireframeGeometry,
 } from 'three';
 
-import { COLUMNS, ROWS } from '../game/constants';
+import { COLUMNS, ROWS, SPAWN_COLUMN } from '../game/constants';
 import type { Cell, GamePhase, GameSnapshot } from '../game/types';
 import { BoardRenderer } from './board-renderer';
 import { CELL_SIZE, CYLINDER_RADIUS } from './cylinder-math';
@@ -329,7 +329,7 @@ describe('SceneRenderer', () => {
     });
     expect(renderer.setPixelRatio).toHaveBeenCalledWith(2);
     expect(renderer.toneMapping).toBe(ACESFilmicToneMapping);
-    expect(renderer.toneMappingExposure).toBe(1.1);
+    expect(renderer.toneMappingExposure).toBe(1.15);
 
     expect(sceneRenderer.camera).toMatchObject({
       fov: 42,
@@ -337,31 +337,35 @@ describe('SceneRenderer', () => {
       near: 0.1,
       far: 120,
     });
-    expect(sceneRenderer.camera.position).toEqual(new Vector3(0, 3, 42));
+    expect(sceneRenderer.camera.position).toEqual(new Vector3(0, 3, 48));
     const direction = sceneRenderer.camera.getWorldDirection(new Vector3());
-    const expectedDirection = new Vector3(0, -3, -42).normalize();
+    const expectedDirection = new Vector3(0, -3, -48).normalize();
     expect(direction.x).toBeCloseTo(expectedDirection.x, 12);
     expect(direction.y).toBeCloseTo(expectedDirection.y, 12);
     expect(direction.z).toBeCloseTo(expectedDirection.z, 12);
+    expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(
+      -(SPAWN_COLUMN / COLUMNS) * Math.PI * 2,
+      12,
+    );
 
     expect(sceneRenderer.scene.background).toBeInstanceOf(Color);
     expect((sceneRenderer.scene.background as Color).getHexString()).toBe(
       new Color('#070b0e').getHexString(),
     );
     expect(sceneRenderer.scene.fog).toBeInstanceOf(FogExp2);
-    expect((sceneRenderer.scene.fog as FogExp2).density).toBe(0.018);
+    expect((sceneRenderer.scene.fog as FogExp2).density).toBe(0.014);
 
     const ambient = sceneRenderer.scene.children.find(
       (child) => child instanceof AmbientLight,
     ) as AmbientLight;
-    expect(ambient.intensity).toBe(1.5);
+    expect(ambient.intensity).toBe(1.8);
     expect(ambient.color.getHexString()).toBe(
       new Color('#87b9ad').getHexString(),
     );
     const key = sceneRenderer.scene.children.find(
       (child) => child instanceof DirectionalLight,
     ) as DirectionalLight;
-    expect(key.intensity).toBe(3.2);
+    expect(key.intensity).toBe(3.6);
     expect(key.color.getHexString()).toBe(
       new Color('#ffd78a').getHexString(),
     );
@@ -378,11 +382,11 @@ describe('SceneRenderer', () => {
     expect(lineGuide.geometry).toBeInstanceOf(WireframeGeometry);
     expect(lineGuide.material).toBeInstanceOf(LineBasicMaterial);
     expect(lineGuide.material.color.getHexString()).toBe(
-      new Color('#1c4d4a').getHexString(),
+      new Color('#275f5a').getHexString(),
     );
     expect(lineGuide.material).toMatchObject({
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.28,
     });
     expect(lineGuide.geometry.parameters.geometry.parameters).toMatchObject({
       radiusTop: CYLINDER_RADIUS - 0.22,
@@ -397,6 +401,22 @@ describe('SceneRenderer', () => {
         (child) => child instanceof InstancedMesh,
       ),
     ).toHaveLength(2);
+    sceneRenderer.dispose();
+  });
+
+  it('applies and resets camera shake around the base framing', () => {
+    const sceneRenderer = new SceneRenderer(createCanvas());
+    const shakeable = sceneRenderer as unknown as {
+      setCameraShake: (x: number, y: number) => void;
+    };
+
+    shakeable.setCameraShake(0.04, -0.03);
+    expect(sceneRenderer.camera.position).toEqual(
+      new Vector3(0.04, 2.97, 48),
+    );
+
+    shakeable.setCameraShake(0, 0);
+    expect(sceneRenderer.camera.position).toEqual(new Vector3(0, 3, 48));
     sceneRenderer.dispose();
   });
 
@@ -467,6 +487,8 @@ describe('SceneRenderer', () => {
 
   it('rotates only while playing and updates both instance meshes', () => {
     const sceneRenderer = new SceneRenderer(createCanvas());
+    const initialRotation =
+      -(SPAWN_COLUMN / COLUMNS) * Math.PI * 2;
     const [boardMesh, pieceMesh] = sceneRenderer.cylinderRoot.children.filter(
       (child) => child instanceof InstancedMesh,
     ) as InstancedMesh[];
@@ -485,7 +507,10 @@ describe('SceneRenderer', () => {
     };
 
     sceneRenderer.update(playing, 2);
-    expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(1.5, 12);
+    expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(
+      initialRotation + 1.5,
+      12,
+    );
     expect(boardMesh!.count).toBe(1);
     expect(pieceMesh!.count).toBe(4);
 
@@ -493,7 +518,10 @@ describe('SceneRenderer', () => {
     expect(boardMesh!.count).toBe(0);
     expect(pieceMesh!.count).toBe(0);
     sceneRenderer.update(snapshot('gameOver', 10), 3);
-    expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(1.5, 12);
+    expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(
+      initialRotation + 1.5,
+      12,
+    );
     sceneRenderer.dispose();
   });
 

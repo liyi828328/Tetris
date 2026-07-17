@@ -29,12 +29,14 @@ interface SceneDouble {
   rendererRestore: ReturnType<typeof vi.fn>;
   render: ReturnType<typeof vi.fn>;
   resize: ReturnType<typeof vi.fn>;
+  setCameraShake: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
 }
 
 interface EffectsDouble {
   reducedMotion: boolean;
   group: object;
+  onShake: (x: number, y: number) => void;
   dispose: ReturnType<typeof vi.fn>;
   play: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
@@ -127,6 +129,7 @@ vi.mock('./render/scene', () => ({
       }
     });
     readonly resize = vi.fn();
+    readonly setCameraShake = vi.fn();
     readonly update = vi.fn();
     readonly recoverContext = vi.fn(() => {
       if (this.restorationTerminal) {
@@ -168,7 +171,10 @@ vi.mock('./render/effects', () => ({
     readonly play = vi.fn();
     readonly update = vi.fn();
 
-    constructor(readonly reducedMotion = false) {
+    constructor(
+      readonly reducedMotion = false,
+      readonly onShake: (x: number, y: number) => void = () => {},
+    ) {
       if (doubles.failStage === 'effects') {
         throw new Error('effects construction failed');
       }
@@ -341,6 +347,18 @@ describe('startGame', () => {
     expect(requestAnimationFrame).toHaveBeenCalledOnce();
     expect(frames).toHaveLength(1);
 
+    runtime!.dispose();
+  });
+
+  it('routes effect camera shake through the scene renderer', () => {
+    const runtime = startGame(document);
+
+    doubles.effects[0]!.onShake(0.04, -0.03);
+
+    expect(doubles.scenes[0]!.setCameraShake).toHaveBeenCalledWith(
+      0.04,
+      -0.03,
+    );
     runtime!.dispose();
   });
 

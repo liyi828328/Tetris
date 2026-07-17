@@ -41,11 +41,11 @@ export class PieceRenderer {
     const faceSize = CELL_SIZE - CELL_GAP;
     const geometry = new BoxGeometry(faceSize, faceSize, 0.42);
     const material = new MeshStandardMaterial({
-      emissive: '#163d38',
-      emissiveIntensity: 0.5,
-      metalness: 0.36,
+      emissive: '#1c5148',
+      emissiveIntensity: 0.65,
+      metalness: 0.3,
       roughness: 0.24,
-      vertexColors: true,
+      vertexColors: false,
     });
 
     this.mesh = new InstancedMesh(geometry, material, CAPACITY);

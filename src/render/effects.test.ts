@@ -36,10 +36,10 @@ describe('effectForClearCount', () => {
 });
 
 describe('EffectsManager', () => {
-  it('creates one bounded particle pool and four reusable sweep meshes', () => {
+  it('creates bounded particle, ring, and sword-scan pools', () => {
     const effects = new EffectsManager();
 
-    expect(effects.group.children).toHaveLength(5);
+    expect(effects.group.children).toHaveLength(6);
     const points = effects.group.children[0];
     expect(points).toBeInstanceOf(Points);
     const particles = points as ParticlePool;
@@ -63,7 +63,7 @@ describe('EffectsManager', () => {
     });
     expect(particles.material.color.getHexString()).toBe('73f1d4');
 
-    for (const child of effects.group.children.slice(1)) {
+    for (const child of effects.group.children.slice(1, 5)) {
       expect(child).toBeInstanceOf(Mesh);
       const sweep = child as Mesh<TorusGeometry, MeshBasicMaterial>;
       expect(sweep.geometry).toBeInstanceOf(TorusGeometry);
@@ -83,6 +83,19 @@ describe('EffectsManager', () => {
       expect(sweep.rotation.x).toBeCloseTo(Math.PI / 2, 12);
       expect(sweep.visible).toBe(false);
     }
+    const sword = effects.group.children[5] as Mesh<
+      TorusGeometry,
+      MeshBasicMaterial
+    >;
+    expect(sword.name).toBe('sword-scan');
+    expect(sword.geometry.parameters).toMatchObject({
+      radius: CYLINDER_RADIUS,
+      tube: 0.12,
+      radialSegments: 8,
+      tubularSegments: 48,
+    });
+    expect(sword.geometry.parameters.arc).toBeLessThan(Math.PI * 2);
+    expect(sword.visible).toBe(false);
 
     effects.dispose();
   });
@@ -101,6 +114,104 @@ describe('EffectsManager', () => {
     effects.play([2, 3, 4, 5]);
     expect(particles.geometry.drawRange.count).toBe(480);
 
+    effects.dispose();
+  });
+
+  it('animates a partial sword arc through a full circular scan', () => {
+    const effects = new EffectsManager();
+
+    effects.play([4]);
+    const sword = effects.group.getObjectByName('sword-scan') as Mesh<
+      TorusGeometry,
+      MeshBasicMaterial
+    >;
+
+    expect(sword).toBeInstanceOf(Mesh);
+    expect(sword.geometry.parameters.arc).toBeLessThan(Math.PI * 2);
+    expect(sword.visible).toBe(true);
+    const initialRotation = sword.rotation.y;
+
+    effects.update(0.3);
+
+    expect(sword.rotation.y - initialRotation).toBeCloseTo(Math.PI, 1);
+    effects.dispose();
+  });
+
+  it('lights multi-ring runes sequentially by cleared height', () => {
+    const effects = new EffectsManager();
+
+    effects.play([4, 7, 10]);
+    const rings = Array.from({ length: 4 }, (_, index) =>
+      effects.group.getObjectByName(`clear-ring-${index}`),
+    );
+
+    expect(rings.map((ring) => ring?.visible)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    effects.update(0.13);
+    expect(rings.map((ring) => ring?.visible)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    effects.update(0.13);
+    expect(rings.map((ring) => ring?.visible)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    effects.dispose();
+  });
+
+  it('spirals dragon particles upward and emits temporary camera shake', () => {
+    const onCameraShake = vi.fn();
+    const EffectsWithShake = EffectsManager as unknown as new (
+      reducedMotion: boolean,
+      onShake: (x: number, y: number) => void,
+    ) => EffectsManager;
+    const effects = new EffectsWithShake(false, onCameraShake);
+    const particles = effects.group.children[0] as ParticlePool;
+    const position = particles.geometry.getAttribute(
+      'position',
+    ) as BufferAttribute;
+
+    effects.play([4, 5, 6, 7]);
+    const initialAngle = Math.atan2(position.getX(0), position.getZ(0));
+    const initialY = position.getY(0);
+    effects.update(0.1);
+
+    expect(Math.atan2(position.getX(0), position.getZ(0))).not.toBeCloseTo(
+      initialAngle,
+      3,
+    );
+    expect(position.getY(0)).toBeGreaterThan(initialY);
+    const [shakeX, shakeY] = onCameraShake.mock.lastCall as [number, number];
+    expect(Math.hypot(shakeX, shakeY)).toBeGreaterThan(0);
+
+    effects.update(1);
+    expect(onCameraShake).toHaveBeenLastCalledWith(0, 0);
+    effects.dispose();
+  });
+
+  it('updates the dragon spiral with bounded frame-level trigonometry', () => {
+    const effects = new EffectsManager();
+    const sine = vi.spyOn(Math, 'sin');
+    const cosine = vi.spyOn(Math, 'cos');
+    effects.play([4, 5, 6, 7]);
+    sine.mockClear();
+    cosine.mockClear();
+
+    effects.update(0.1);
+
+    expect(sine.mock.calls.length).toBeLessThanOrEqual(6);
+    expect(cosine.mock.calls.length).toBeLessThanOrEqual(6);
+    sine.mockRestore();
+    cosine.mockRestore();
     effects.dispose();
   });
 
@@ -159,25 +270,35 @@ describe('EffectsManager', () => {
     effects.dispose();
   });
 
-  it('shows bronze row sweeps for sword and runes and bounded jade sweeps for dragon', () => {
+  it('stages bronze rune rings, jade dragon shocks, and the sword scan', () => {
     const effects = new EffectsManager();
-    const sweeps = effects.group.children.slice(1) as Array<
-      Mesh<TorusGeometry, MeshBasicMaterial>
+    const sweeps = Array.from({ length: 4 }, (_, index) =>
+      effects.group.getObjectByName(`clear-ring-${index}`) as Mesh<
+        TorusGeometry,
+        MeshBasicMaterial
+      >,
+    );
+    const sword = effects.group.getObjectByName('sword-scan') as Mesh<
+      TorusGeometry,
+      MeshBasicMaterial
     >;
 
     effects.play([2, 8]);
     for (const [index, row] of [2, 8].entries()) {
       const sweep = sweeps[index]!;
-      expect(sweep.visible).toBe(true);
       expect(sweep.position.y).toBeCloseTo(
         (row - (ROWS - 1) / 2) * CELL_SIZE,
         6,
       );
       expect(sweep.scale.x).toBeCloseTo(0.84, 12);
       expect(sweep.scale.y).toBeCloseTo(0.84, 12);
-      expect(sweep.material.opacity).toBe(1);
       expect(sweep.material.color.getHexString()).toBe('f3ca6a');
     }
+    expect(sweeps[0]!.visible).toBe(true);
+    expect(sweeps[0]!.material.opacity).toBe(1);
+    expect(sweeps[1]!.visible).toBe(false);
+    effects.update(0.13);
+    expect(sweeps[1]!.visible).toBe(true);
     expect(sweeps[2]!.visible).toBe(false);
     expect(sweeps[2]!.material.opacity).toBe(0);
     expect(sweeps[3]!.visible).toBe(false);
@@ -193,9 +314,12 @@ describe('EffectsManager', () => {
     }
 
     effects.play([9]);
-    expect(sweeps[0]!.visible).toBe(true);
-    expect(sweeps[0]!.material.color.getHexString()).toBe('f3ca6a');
-    for (const sweep of sweeps.slice(1)) {
+    expect(sword.visible).toBe(true);
+    expect(sword.position.y).toBeCloseTo(
+      (9 - (ROWS - 1) / 2) * CELL_SIZE,
+      6,
+    );
+    for (const sweep of sweeps) {
       expect(sweep.visible).toBe(false);
       expect(sweep.material.opacity).toBe(0);
     }
@@ -209,7 +333,7 @@ describe('EffectsManager', () => {
     const position = particles.geometry.getAttribute(
       'position',
     ) as BufferAttribute;
-    const sweep = effects.group.children[1] as Mesh<
+    const sweep = effects.group.getObjectByName('clear-ring-0') as Mesh<
       TorusGeometry,
       MeshBasicMaterial
     >;
@@ -217,13 +341,20 @@ describe('EffectsManager', () => {
     const startX = position.getX(0);
     const startY = position.getY(0);
     const startZ = position.getZ(0);
+    const startRadius = Math.hypot(startX, startZ);
+    const startAngle = Math.atan2(startX, startZ);
     const version = position.version;
 
     effects.update(0.3);
 
-    expect(position.getX(0)).toBeCloseTo(startX, 6);
     expect(position.getY(0)).toBeCloseTo(startY + 2.4 * 0.3, 6);
-    expect(position.getZ(0)).toBeCloseTo(startZ + 1.5 * 0.3, 6);
+    expect(Math.hypot(position.getX(0), position.getZ(0))).toBeCloseTo(
+      startRadius + 1.5 * 0.3,
+      5,
+    );
+    expect(
+      Math.atan2(position.getX(0), position.getZ(0)) - startAngle,
+    ).toBeCloseTo(4.8 * 0.3, 5);
     expect(position.version).toBeGreaterThan(version);
     expect(particles.material.opacity).toBeCloseTo(
       0.9 * (1 - 0.3 / 0.95),
@@ -256,10 +387,9 @@ describe('EffectsManager', () => {
       particleEffects.dispose();
 
       const sweepEffects = new EffectsManager(reducedMotion);
-      const sweep = sweepEffects.group.children[1] as Mesh<
-        TorusGeometry,
-        MeshBasicMaterial
-      >;
+      const sweep = sweepEffects.group.getObjectByName(
+        'sword-scan',
+      ) as Mesh<TorusGeometry, MeshBasicMaterial>;
       sweepEffects.play([4]);
       expect(sweep.material.opacity).toBe(1);
       sweepEffects.update(sweepLife / 2);
@@ -278,8 +408,15 @@ describe('EffectsManager', () => {
     const position = particles.geometry.getAttribute(
       'position',
     ) as BufferAttribute;
-    const sweeps = effects.group.children.slice(1) as Array<
-      Mesh<TorusGeometry, MeshBasicMaterial>
+    const sweeps = Array.from({ length: 4 }, (_, index) =>
+      effects.group.getObjectByName(`clear-ring-${index}`) as Mesh<
+        TorusGeometry,
+        MeshBasicMaterial
+      >,
+    );
+    const sword = effects.group.getObjectByName('sword-scan') as Mesh<
+      TorusGeometry,
+      MeshBasicMaterial
     >;
     effects.play([3, 4, 5, 6]);
     effects.update(0.3);
@@ -309,9 +446,9 @@ describe('EffectsManager', () => {
     expect(particles.visible).toBe(true);
     expect(particles.material.opacity).toBe(0.9);
     expect(particles.geometry.drawRange.count).toBe(96);
-    expect(sweeps[0]!.visible).toBe(true);
-    expect(sweeps[0]!.scale.x).toBeCloseTo(0.84, 12);
-    expect(sweeps[0]!.material.opacity).toBe(1);
+    expect(sword.visible).toBe(true);
+    expect(sword.scale.x).toBeCloseTo(0.92, 12);
+    expect(sword.material.opacity).toBe(1);
 
     effects.dispose();
   });
@@ -458,7 +595,7 @@ describe('EffectsManager', () => {
     const position = particles.geometry.getAttribute(
       'position',
     ) as BufferAttribute;
-    const sweep = effects.group.children[1] as Mesh<
+    const sweep = effects.group.getObjectByName('sword-scan') as Mesh<
       TorusGeometry,
       MeshBasicMaterial
     >;
@@ -469,7 +606,7 @@ describe('EffectsManager', () => {
 
     expect(position.version).toBe(version);
     expect(particles.material.opacity).toBe(0.9);
-    expect(sweep.scale.x).toBeCloseTo(0.84, 12);
+    expect(sweep.scale.x).toBeCloseTo(0.92, 12);
     expect(sweep.material.opacity).toBe(1);
     effects.dispose();
   });

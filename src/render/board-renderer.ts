@@ -44,9 +44,9 @@ export class BoardRenderer {
     const geometry = new BoxGeometry(faceSize, faceSize, 0.34);
     const material = new MeshStandardMaterial({
       map: this.motif,
-      metalness: 0.58,
+      metalness: 0.52,
       roughness: 0.42,
-      vertexColors: true,
+      vertexColors: false,
     });
 
     this.mesh = new InstancedMesh(geometry, material, CAPACITY);

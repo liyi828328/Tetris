@@ -398,6 +398,43 @@ describe('GameEngine', () => {
     expect(engine.snapshot().rows[0]!.filter(Boolean)).toHaveLength(42);
   });
 
+  it('resolves and scores the eighth-lock clear before scaffold injection', () => {
+    const rows = emptyRows();
+    rows[0]!.fill(scaffoldCell);
+    rows[1]!.fill(scaffoldCell);
+    rows[0]![28] = null;
+    rows[1]![28] = null;
+    rows[1]![29] = null;
+    const engine = new GameEngine({
+      seedScaffold: false,
+      initialRows: rows,
+      initialPiece: horizontalI,
+      nextKind: 'I',
+      random: () => 0,
+    });
+
+    for (let lock = 0; lock < 7; lock += 1) {
+      engine.dispatch('hardDrop');
+      expect(engine.drainEvents()).toEqual([{ type: 'pieceLocked' }]);
+    }
+    engine.dispatch('rotateClockwise');
+    for (let step = 0; step < 6; step += 1) {
+      engine.dispatch('moveRight');
+    }
+    engine.dispatch('hardDrop');
+
+    expect(engine.snapshot()).toMatchObject({
+      score: 300,
+      combo: 1,
+      totalCleared: 2,
+    });
+    expect(engine.drainEvents()).toEqual([
+      { type: 'pieceLocked' },
+      { type: 'ringsCleared', rows: [0, 1] },
+      { type: 'scaffoldInjected', index: 0 },
+    ]);
+  });
+
   it('ends immediately when scaffold injection overflows the top', () => {
     const rows = emptyRows();
     rows[ROWS - 1]![47] = scaffoldCell;
