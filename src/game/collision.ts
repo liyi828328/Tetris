@@ -1,5 +1,5 @@
 import { COLUMNS, ROWS } from './constants';
-import { cellsFor } from './pieces';
+import { cellsFor, pieceHeight } from './pieces';
 import type { GridModel } from './grid';
 import type { ActivePiece, Point, Rotation } from './types';
 
@@ -38,12 +38,14 @@ export function rotatePiece(
   direction: -1 | 1,
 ): ActivePiece | null {
   const rotation = ((piece.rotation + direction + 4) % 4) as Rotation;
+  const row = Math.min(piece.row, ROWS - pieceHeight(piece.kind, rotation));
 
   for (const kick of KICKS) {
     const candidate = {
       ...piece,
       rotation,
       column: wrap(piece.column + kick),
+      row,
     };
 
     if (canPlace(grid, candidate)) {

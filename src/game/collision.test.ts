@@ -74,6 +74,33 @@ describe('cylindrical collision', () => {
   });
 
   it.each([
+    ['clockwise', 1, 1],
+    ['counter-clockwise', -1, 3],
+  ] as const)('kicks a taller %s rotation down from the top boundary', (
+    _name,
+    direction,
+    rotation,
+  ) => {
+    const grid = new GridModel();
+    const spawnedI: ActivePiece = {
+      ...horizontalI,
+      column: 22,
+      row: ROWS - 1,
+    };
+
+    const rotated = rotatePiece(grid, spawnedI, direction);
+    expect(rotated).toMatchObject({
+      column: 22,
+      rotation,
+      row: ROWS - 4,
+    });
+    expect(placementCells(rotated!)).toHaveLength(4);
+    expect(placementCells(rotated!).every(
+      ({ row }) => row >= 0 && row < ROWS,
+    )).toBe(true);
+  });
+
+  it.each([
     ['falls back from kick 0 to kick -1 across the seam', [0], 47],
     ['falls back from kick -1 to kick +1', [0, 47], 1],
     ['falls back from kick +1 to kick -2', [0, 47, 1], 46],
