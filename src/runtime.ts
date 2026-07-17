@@ -7,6 +7,12 @@ import { KeyboardController } from './input/keyboard';
 import { TouchController } from './input/touch';
 import { EffectsManager } from './render/effects';
 import { SceneRenderer } from './render/scene';
+import {
+  isRotationSpeedPreset,
+  ROTATION_SPEED_PRESETS,
+  rotationSpeedMultiplier,
+  type RotationSpeedPreset,
+} from './rotation-speed';
 import { loadStoredState, saveStoredState } from './storage';
 import { HUD } from './ui/hud';
 
@@ -59,6 +65,7 @@ export class GameRuntime {
   private readonly touch: TouchController;
   private readonly restartButton: HTMLButtonElement;
   private readonly reducedMotionInput: HTMLInputElement;
+  private readonly rotationSpeedInputs: readonly HTMLInputElement[];
   private engine: GameEngine;
   private frame: number | null = null;
   private lastTime = 0;
@@ -66,6 +73,7 @@ export class GameRuntime {
   private accumulatorCompensation = 0;
   private highScore: number;
   private reducedMotion: boolean;
+  private rotationSpeed: RotationSpeedPreset;
   private effectsReducedMotion: boolean;
   private running = false;
   private disposed = false;
@@ -94,13 +102,20 @@ export class GameRuntime {
     ) {
       this.replaceEffects();
     }
-    saveStoredState(
-      {
-        highScore: this.highScore,
-        reducedMotion: this.reducedMotion,
-      },
-      this.storage,
-    );
+    this.persistStoredState();
+  };
+
+  private readonly onRotationSpeedChange = (event: Event): void => {
+    const input = event.currentTarget as HTMLInputElement | null;
+    if (
+      input === null ||
+      !input.checked ||
+      !isRotationSpeedPreset(input.value)
+    ) {
+      return;
+    }
+    this.rotationSpeed = input.value;
+    this.persistStoredState();
   };
 
   private readonly onResize = (): void => {
@@ -167,13 +182,7 @@ export class GameRuntime {
       const snapshot = this.engine.snapshot();
       if (snapshot.score > this.highScore) {
         this.highScore = snapshot.score;
-        saveStoredState(
-          {
-            highScore: this.highScore,
-            reducedMotion: this.reducedMotion,
-          },
-          this.storage,
-        );
+        this.persistStoredState();
       }
       this.hud.render(snapshot, this.highScore);
       this.status.textContent = this.contextState === 'lost'
@@ -225,16 +234,14 @@ export class GameRuntime {
     const snapshot = this.engine.snapshot();
     if (snapshot.score > this.highScore) {
       this.highScore = snapshot.score;
-      saveStoredState(
-        {
-          highScore: this.highScore,
-          reducedMotion: this.reducedMotion,
-        },
-        this.storage,
-      );
+      this.persistStoredState();
     }
     const deltaSeconds = delta / 1000;
-    this.scene.update(snapshot, deltaSeconds);
+    this.scene.update(
+      snapshot,
+      deltaSeconds,
+      rotationSpeedMultiplier(this.rotationSpeed),
+    );
     this.effects.update(deltaSeconds);
     this.hud.render(snapshot, this.highScore);
     this.scene.render();
@@ -252,6 +259,12 @@ export class GameRuntime {
     this.reducedMotionInput = required<HTMLInputElement>(
       root,
       '[data-reduced-motion]',
+    );
+    this.rotationSpeedInputs = ROTATION_SPEED_PRESETS.map((preset) =>
+      required<HTMLInputElement>(
+        root,
+        `[data-rotation-speed][value="${preset}"]`,
+      ),
     );
     this.restartButton = required<HTMLButtonElement>(root, '[data-restart]');
     this.status = required<HTMLElement>(root, '[data-status]');
@@ -271,6 +284,10 @@ export class GameRuntime {
     const stored = loadStoredState(this.storage);
     this.highScore = stored.highScore;
     this.reducedMotion = stored.reducedMotion;
+    this.rotationSpeed = stored.rotationSpeed;
+    for (const input of this.rotationSpeedInputs) {
+      input.checked = input.value === this.rotationSpeed;
+    }
     this.effectsReducedMotion = stored.reducedMotion;
     this.reducedMotionInput.checked = stored.reducedMotion;
     this.engine = new GameEngine();
@@ -308,6 +325,9 @@ export class GameRuntime {
         'change',
         this.onReducedMotionChange,
       );
+      for (const input of this.rotationSpeedInputs) {
+        input.addEventListener('change', this.onRotationSpeedChange);
+      }
       this.view.addEventListener('resize', this.onResize);
       this.view.addEventListener('blur', this.onBlur);
       this.document.addEventListener(
@@ -326,6 +346,9 @@ export class GameRuntime {
         'change',
         this.onReducedMotionChange,
       );
+      for (const input of this.rotationSpeedInputs) {
+        input.removeEventListener('change', this.onRotationSpeedChange);
+      }
       this.view.removeEventListener('resize', this.onResize);
       this.view.removeEventListener('blur', this.onBlur);
       this.document.removeEventListener(
@@ -393,6 +416,17 @@ export class GameRuntime {
     this.scene.cylinderRoot.add(this.effects.group);
   }
 
+  private persistStoredState(): void {
+    saveStoredState(
+      {
+        highScore: this.highScore,
+        reducedMotion: this.reducedMotion,
+        rotationSpeed: this.rotationSpeed,
+      },
+      this.storage,
+    );
+  }
+
   dispose(): void {
     if (this.disposed) {
       return;
@@ -410,6 +444,9 @@ export class GameRuntime {
       'change',
       this.onReducedMotionChange,
     );
+    for (const input of this.rotationSpeedInputs) {
+      input.removeEventListener('change', this.onRotationSpeedChange);
+    }
     this.view.removeEventListener('resize', this.onResize);
     this.view.removeEventListener('blur', this.onBlur);
     this.document.removeEventListener(

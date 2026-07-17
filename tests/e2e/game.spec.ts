@@ -160,6 +160,39 @@ test('@desktop keyboard controls move, rotate, hard drop once, and pause', async
   await expect(page.locator('[data-status]')).toHaveText('旋转中');
 });
 
+test('@desktop rotation speed defaults slow, remains keyboard-safe, and persists', async ({ page }) => {
+  await installDeterministicRandom(page);
+  await openGame(page);
+
+  const speedGroup = page.locator('[data-rotation-speed-control]');
+  const slow = page.getByRole('radio', { name: '慢', exact: true });
+  const moderate = page.getByRole('radio', { name: '适中', exact: true });
+  const fast = page.getByRole('radio', { name: '快速', exact: true });
+
+  await expect(speedGroup).toBeVisible();
+  await expect(slow).toBeChecked();
+  await expect(moderate).not.toBeChecked();
+  await expect(fast).not.toBeChecked();
+
+  const activeColumn = (await snapshot(page)).active?.column;
+  await slow.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(moderate).toBeChecked();
+  await expect.poll(async () => (await snapshot(page)).active?.column)
+    .toBe(activeColumn);
+
+  await fast.check();
+  await expect.poll(() => page.evaluate(() => {
+    const raw = window.localStorage.getItem('tiangong-cylindrical-tetris');
+    return raw === null
+      ? undefined
+      : (JSON.parse(raw) as { rotationSpeed?: unknown }).rotationSpeed;
+  })).toBe('fast');
+
+  await openGame(page);
+  await expect(fast).toBeChecked();
+});
+
 test('@desktop native Space and forbidden hold keys do not trigger gameplay', async ({ page }) => {
   await installDeterministicRandom(page);
   await openGame(page);

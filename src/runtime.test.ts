@@ -9,6 +9,7 @@ import {
 import { createAppShell } from './app';
 import { FIXED_STEP_MS } from './game/constants';
 import type { GameAction, GameEvent, GameSnapshot } from './game/types';
+import type { RotationSpeedPreset } from './rotation-speed';
 
 interface EngineDouble {
   state: GameSnapshot;
@@ -58,7 +59,15 @@ const doubles = vi.hoisted(() => ({
   touches: [] as ControllerDouble[],
   failStage: null as null | 'scene' | 'effects' | 'keyboard' | 'touch',
   failRendererRestore: false,
-  stored: { highScore: 0, reducedMotion: false },
+  stored: {
+    highScore: 0,
+    reducedMotion: false,
+    rotationSpeed: 'slow',
+  } as {
+    highScore: number;
+    reducedMotion: boolean;
+    rotationSpeed: RotationSpeedPreset;
+  },
   load: vi.fn(),
   save: vi.fn(),
 }));
@@ -265,7 +274,11 @@ describe('startGame', () => {
     doubles.touches.length = 0;
     doubles.failStage = null;
     doubles.failRendererRestore = false;
-    doubles.stored = { highScore: 0, reducedMotion: false };
+    doubles.stored = {
+      highScore: 0,
+      reducedMotion: false,
+      rotationSpeed: 'slow',
+    };
     doubles.load.mockReset().mockImplementation(() => ({ ...doubles.stored }));
     doubles.save.mockReset();
     document.body.innerHTML = '<div id="app"></div>';
@@ -318,7 +331,11 @@ describe('startGame', () => {
   });
 
   it('composes the runtime and starts exactly one animation-frame chain', () => {
-    doubles.stored = { highScore: 41, reducedMotion: true };
+    doubles.stored = {
+      highScore: 41,
+      reducedMotion: true,
+      rotationSpeed: 'slow',
+    };
 
     const runtime = startGame(document);
     const reducedMotion = document.querySelector<HTMLInputElement>(
@@ -476,7 +493,11 @@ describe('GameRuntime fixed-step loop', () => {
     doubles.touches.length = 0;
     doubles.failStage = null;
     doubles.failRendererRestore = false;
-    doubles.stored = { highScore: 0, reducedMotion: false };
+    doubles.stored = {
+      highScore: 0,
+      reducedMotion: false,
+      rotationSpeed: 'slow',
+    };
     doubles.load.mockReset().mockImplementation(() => ({ ...doubles.stored }));
     doubles.save.mockReset();
     document.body.innerHTML = '<div id="app"></div>';
@@ -620,12 +641,12 @@ describe('GameRuntime fixed-step loop', () => {
 
     runNextFrame(40);
     expect(engine.update).not.toHaveBeenCalled();
-    expect(scene.update).toHaveBeenLastCalledWith(engine.state, 0);
+    expect(scene.update).toHaveBeenLastCalledWith(engine.state, 0, 0.4);
     expect(effects.update).toHaveBeenLastCalledWith(0);
 
     runNextFrame(250);
     expect(engine.update).toHaveBeenCalledTimes(6);
-    expect(scene.update).toHaveBeenLastCalledWith(engine.state, 0.1);
+    expect(scene.update).toHaveBeenLastCalledWith(engine.state, 0.1, 0.4);
     expect(effects.update).toHaveBeenLastCalledWith(0.1);
 
     runNextFrame(250 + FIXED_STEP_MS / 2);
@@ -642,7 +663,11 @@ describe('GameRuntime fixed-step loop', () => {
   });
 
   it('plays ring events in order and persists each actual high-score increase once', () => {
-    doubles.stored = { highScore: 4, reducedMotion: false };
+    doubles.stored = {
+      highScore: 4,
+      reducedMotion: false,
+      rotationSpeed: 'slow',
+    };
     const runtime = startGame(document)!;
     const engine = doubles.engines[0]!;
     const effects = doubles.effects[0]!;
@@ -660,6 +685,7 @@ describe('GameRuntime fixed-step loop', () => {
     expect(doubles.save).toHaveBeenLastCalledWith({
       highScore: 10,
       reducedMotion: false,
+      rotationSpeed: 'slow',
     }, doubles.load.mock.calls[0]?.[0]);
 
     runNextFrame(0);
@@ -670,13 +696,18 @@ describe('GameRuntime fixed-step loop', () => {
     expect(doubles.save).toHaveBeenLastCalledWith({
       highScore: 11,
       reducedMotion: false,
+      rotationSpeed: 'slow',
     }, doubles.load.mock.calls[0]?.[0]);
 
     runtime.dispose();
   });
 
   it('routes input and restarts with fresh state, effects, and timing', () => {
-    doubles.stored = { highScore: 9, reducedMotion: true };
+    doubles.stored = {
+      highScore: 9,
+      reducedMotion: true,
+      rotationSpeed: 'slow',
+    };
     const runtime = startGame(document)!;
     const firstEngine = doubles.engines[0]!;
     const firstEffects = doubles.effects[0]!;
@@ -723,6 +754,78 @@ describe('GameRuntime fixed-step loop', () => {
     runtime.dispose();
   });
 
+  it('loads, applies, persists, retains, and disposes rotation speed preferences', () => {
+    doubles.stored = {
+      highScore: 9,
+      reducedMotion: false,
+      rotationSpeed: 'fast',
+    };
+    const runtime = startGame(document)!;
+    const engine = doubles.engines[0]!;
+    const scene = doubles.scenes[0]!;
+    const fast = document.querySelector<HTMLInputElement>(
+      '[data-rotation-speed][value="fast"]',
+    )!;
+    const moderate = document.querySelector<HTMLInputElement>(
+      '[data-rotation-speed][value="moderate"]',
+    )!;
+    const reducedMotion = document.querySelector<HTMLInputElement>(
+      '[data-reduced-motion]',
+    )!;
+
+    expect(fast.checked).toBe(true);
+    runNextFrame(0);
+    expect(scene.update).toHaveBeenLastCalledWith(engine.state, 0, 1);
+
+    moderate.checked = true;
+    moderate.dispatchEvent(new Event('change'));
+    expect(doubles.save).toHaveBeenLastCalledWith({
+      highScore: 9,
+      reducedMotion: false,
+      rotationSpeed: 'moderate',
+    }, doubles.load.mock.calls[0]?.[0]);
+
+    doubles.save.mockClear();
+    engine.state.score = 10;
+    runNextFrame(FIXED_STEP_MS);
+    expect(scene.update).toHaveBeenLastCalledWith(
+      engine.state,
+      FIXED_STEP_MS / 1_000,
+      0.7,
+    );
+    expect(doubles.save).toHaveBeenLastCalledWith({
+      highScore: 10,
+      reducedMotion: false,
+      rotationSpeed: 'moderate',
+    }, doubles.load.mock.calls[0]?.[0]);
+
+    doubles.save.mockClear();
+    reducedMotion.checked = true;
+    reducedMotion.dispatchEvent(new Event('change'));
+    expect(doubles.save).toHaveBeenLastCalledWith({
+      highScore: 10,
+      reducedMotion: true,
+      rotationSpeed: 'moderate',
+    }, doubles.load.mock.calls[0]?.[0]);
+    doubles.save.mockClear();
+
+    now = FIXED_STEP_MS;
+    runtime.restart();
+    const restartedEngine = doubles.engines[1]!;
+    runNextFrame(FIXED_STEP_MS * 2);
+    expect(moderate.checked).toBe(true);
+    expect(scene.update).toHaveBeenLastCalledWith(
+      restartedEngine.state,
+      FIXED_STEP_MS / 1_000,
+      0.7,
+    );
+
+    runtime.dispose();
+    fast.checked = true;
+    fast.dispatchEvent(new Event('change'));
+    expect(doubles.save).not.toHaveBeenCalled();
+  });
+
   it('terminally replaces effects when reduced motion changes and keeps the hook current', () => {
     const runtime = startGame(document)!;
     const scene = doubles.scenes[0]!;
@@ -748,6 +851,7 @@ describe('GameRuntime fixed-step loop', () => {
     expect(doubles.save).toHaveBeenCalledWith({
       highScore: 0,
       reducedMotion: true,
+      rotationSpeed: 'slow',
     }, doubles.load.mock.calls[0]?.[0]);
 
     hook.playEffect([3, 4]);
@@ -925,6 +1029,7 @@ describe('GameRuntime fixed-step loop', () => {
     expect(doubles.save).toHaveBeenLastCalledWith({
       highScore: 0,
       reducedMotion: true,
+      rotationSpeed: 'slow',
     }, doubles.load.mock.calls[0]?.[0]);
 
     canvas.dispatchEvent(new Event('webglcontextrestored'));
@@ -965,6 +1070,7 @@ describe('GameRuntime fixed-step loop', () => {
     expect(doubles.save).toHaveBeenLastCalledWith({
       highScore: 0,
       reducedMotion: false,
+      rotationSpeed: 'slow',
     }, doubles.load.mock.calls[0]?.[0]);
     runtime.dispose();
   });
@@ -1133,6 +1239,9 @@ describe('GameRuntime fixed-step loop', () => {
       '[data-touch-surface]',
       '[data-touch-controls]',
       '[data-reduced-motion]',
+      '[data-rotation-speed][value="slow"]',
+      '[data-rotation-speed][value="moderate"]',
+      '[data-rotation-speed][value="fast"]',
       '[data-restart]',
     ]) {
       document.body.innerHTML = '<div id="app"></div>';
