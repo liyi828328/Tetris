@@ -20,11 +20,11 @@ import { BoardRenderer } from './board-renderer';
 import { CELL_SIZE, CYLINDER_RADIUS } from './cylinder-math';
 import { PieceRenderer } from './piece-renderer';
 
-const WEBGL_RENDERER_CONTEXT_EVENTS = new Set([
+const WEBGL_RENDERER_CONTEXT_EVENTS = [
   'webglcontextlost',
   'webglcontextrestored',
   'webglcontextcreationerror',
-]);
+] as const;
 
 interface CapturedCanvasListener {
   listener: EventListenerOrEventListenerObject;
@@ -32,8 +32,28 @@ interface CapturedCanvasListener {
   type: string;
 }
 
-function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
+interface ManagedRenderer {
+  consumeContextRestoration: () => boolean;
+  dispose: () => void;
+  renderer: WebGLRenderer;
+}
+
+function invokeListener(
+  canvas: HTMLCanvasElement,
+  listener: EventListenerOrEventListenerObject,
+  event: Event,
+): void {
+  if (typeof listener === 'function') {
+    listener.call(canvas, event);
+  } else {
+    listener.handleEvent(event);
+  }
+}
+
+function createRenderer(canvas: HTMLCanvasElement): ManagedRenderer {
   const capturedListeners: CapturedCanvasListener[] = [];
+  let captureDepth = 0;
+  let nextContextListener = 0;
   const ownAddEventListener = Object.getOwnPropertyDescriptor(
     canvas,
     'addEventListener',
@@ -44,10 +64,18 @@ function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
     listener: EventListenerOrEventListenerObject,
     options?: AddEventListenerOptions | boolean,
   ): void => {
-    if (WEBGL_RENDERER_CONTEXT_EVENTS.has(type)) {
+    const isRendererContextListener = captureDepth === 0 &&
+      type === WEBGL_RENDERER_CONTEXT_EVENTS[nextContextListener];
+    if (isRendererContextListener) {
       capturedListeners.push({ listener, options, type });
+      nextContextListener += 1;
     }
-    addEventListener.call(canvas, type, listener, options);
+    captureDepth += 1;
+    try {
+      addEventListener.call(canvas, type, listener, options);
+    } finally {
+      captureDepth -= 1;
+    }
   };
 
   Object.defineProperty(canvas, 'addEventListener', {
@@ -56,17 +84,82 @@ function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
     writable: true,
   });
 
+  let renderer: WebGLRenderer | undefined;
+  let restorationWrapper: EventListener | undefined;
+  let restorationOptions: AddEventListenerOptions | boolean | undefined;
   try {
-    return new WebGLRenderer({
+    renderer = new WebGLRenderer({
       canvas,
       antialias: true,
       alpha: true,
       powerPreference: 'high-performance',
     });
+    const restorationListener = capturedListeners.find(
+      ({ type }) => type === 'webglcontextrestored',
+    );
+    if (!restorationListener) {
+      throw new Error('Missing WebGL renderer restoration listener');
+    }
+
+    let restorationSucceeded: boolean | undefined;
+    restorationOptions = restorationListener.options;
+    restorationWrapper = (event): void => {
+      try {
+        invokeListener(canvas, restorationListener.listener, event);
+        restorationSucceeded = true;
+      } catch {
+        restorationSucceeded = false;
+      }
+    };
+    canvas.removeEventListener(
+      restorationListener.type,
+      restorationListener.listener,
+      restorationListener.options,
+    );
+    addEventListener.call(
+      canvas,
+      restorationListener.type,
+      restorationWrapper,
+      restorationOptions,
+    );
+
+    const managedRenderer = renderer;
+    let disposed = false;
+    return {
+      consumeContextRestoration: () => {
+        const succeeded = restorationSucceeded === true;
+        restorationSucceeded = undefined;
+        return succeeded;
+      },
+      dispose: () => {
+        if (disposed) {
+          return;
+        }
+        disposed = true;
+        canvas.removeEventListener(
+          restorationListener.type,
+          restorationWrapper!,
+          restorationOptions,
+        );
+        managedRenderer.dispose();
+      },
+      renderer: managedRenderer,
+    };
   } catch (error) {
-    for (let index = capturedListeners.length - 1; index >= 0; index -= 1) {
-      const { listener, options, type } = capturedListeners[index]!;
-      canvas.removeEventListener(type, listener, options);
+    if (restorationWrapper) {
+      canvas.removeEventListener(
+        'webglcontextrestored',
+        restorationWrapper,
+        restorationOptions,
+      );
+    }
+    if (renderer) {
+      renderer.dispose();
+    } else {
+      for (let index = capturedListeners.length - 1; index >= 0; index -= 1) {
+        const { listener, options, type } = capturedListeners[index]!;
+        canvas.removeEventListener(type, listener, options);
+      }
     }
     throw error;
   } finally {
@@ -84,6 +177,7 @@ export class SceneRenderer {
   readonly cylinderRoot = new Group();
   readonly renderer: WebGLRenderer;
 
+  private readonly managedRenderer: ManagedRenderer;
   private readonly board: BoardRenderer;
   private readonly piece: PieceRenderer;
   private readonly guide: LineSegments<
@@ -93,7 +187,8 @@ export class SceneRenderer {
   private disposed = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = createRenderer(canvas);
+    this.managedRenderer = createRenderer(canvas);
+    this.renderer = this.managedRenderer.renderer;
     let board: BoardRenderer | undefined;
     let piece: PieceRenderer | undefined;
     try {
@@ -102,7 +197,7 @@ export class SceneRenderer {
     } catch (error) {
       piece?.dispose();
       board?.dispose();
-      this.renderer.dispose();
+      this.managedRenderer.dispose();
       throw error;
     }
     this.board = board;
@@ -153,7 +248,7 @@ export class SceneRenderer {
       guideMaterial?.dispose();
       this.piece.dispose();
       this.board.dispose();
-      this.renderer.dispose();
+      this.managedRenderer.dispose();
       throw error;
     }
   }
@@ -182,6 +277,18 @@ export class SceneRenderer {
     this.camera.updateProjectionMatrix();
   }
 
+  recoverContext(): boolean {
+    if (!this.managedRenderer.consumeContextRestoration()) {
+      return false;
+    }
+    try {
+      this.resize();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   dispose(): void {
     if (this.disposed) {
       return;
@@ -192,6 +299,6 @@ export class SceneRenderer {
     this.piece.dispose();
     this.guide.geometry.dispose();
     this.guide.material.dispose();
-    this.renderer.dispose();
+    this.managedRenderer.dispose();
   }
 }

@@ -19,6 +19,7 @@ const webgl = vi.hoisted(() => ({
   }>,
   failConstruction: false,
   failResize: false,
+  failRestore: false,
 }));
 
 const sceneResources = vi.hoisted(() => ({
@@ -32,10 +33,19 @@ vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
 
   class WebGLRendererDouble implements RendererDouble {
+    private canvas!: HTMLCanvasElement;
+    private readonly listeners: Array<{
+      listener: EventListener;
+      type: string;
+    }> = [];
     pixelRatio = 1;
     toneMapping = 0;
     toneMappingExposure = 1;
-    readonly dispose = vi.fn();
+    readonly dispose = vi.fn(() => {
+      for (const { listener, type } of this.listeners) {
+        this.canvas.removeEventListener(type, listener, false);
+      }
+    });
     readonly render = vi.fn();
     readonly setSize = vi.fn(() => {
       if (webgl.failResize) {
@@ -47,17 +57,22 @@ vi.mock('three', async (importOriginal) => {
     });
 
     constructor(readonly parameters: Record<string, unknown>) {
+      this.canvas = parameters.canvas as HTMLCanvasElement;
+      for (const type of [
+        'webglcontextlost',
+        'webglcontextrestored',
+        'webglcontextcreationerror',
+      ]) {
+        const listener = vi.fn(() => {
+          if (type === 'webglcontextrestored' && webgl.failRestore) {
+            throw new Error('renderer restoration failed');
+          }
+        });
+        this.canvas.addEventListener(type, listener, false);
+        this.listeners.push({ listener, type });
+        webgl.constructionListeners.push({ listener, type });
+      }
       if (webgl.failConstruction) {
-        const canvas = parameters.canvas as HTMLCanvasElement;
-        for (const type of [
-          'webglcontextlost',
-          'webglcontextrestored',
-          'webglcontextcreationerror',
-        ]) {
-          const listener = vi.fn();
-          canvas.addEventListener(type, listener, false);
-          webgl.constructionListeners.push({ listener, type });
-        }
         throw new Error('renderer construction failed');
       }
       webgl.instances.push(this);
@@ -157,6 +172,7 @@ beforeEach(() => {
   webgl.constructionListeners.length = 0;
   webgl.failConstruction = false;
   webgl.failResize = false;
+  webgl.failRestore = false;
   sceneResources.failPieceConstruction = false;
   sceneResources.pieces.length = 0;
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
@@ -187,6 +203,36 @@ describe('SceneRenderer', () => {
     }
   });
 
+  it('preserves an unrelated matching listener registered reentrantly', () => {
+    const canvas = createCanvas();
+    const nativeAddEventListener = canvas.addEventListener;
+    const unrelatedListener = vi.fn();
+    let registeredUnrelatedListener = false;
+    Object.defineProperty(canvas, 'addEventListener', {
+      configurable: true,
+      value: function addEventListenerWithInstrumentation(
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: AddEventListenerOptions | boolean,
+      ): void {
+        nativeAddEventListener.call(canvas, type, listener, options);
+        if (!registeredUnrelatedListener && type === 'webglcontextlost') {
+          registeredUnrelatedListener = true;
+          canvas.addEventListener(type, unrelatedListener, false);
+        }
+      },
+    });
+    webgl.failConstruction = true;
+
+    expect(() => new SceneRenderer(canvas)).toThrow(
+      'renderer construction failed',
+    );
+    canvas.dispatchEvent(new Event('webglcontextlost'));
+
+    expect(unrelatedListener).toHaveBeenCalledOnce();
+    canvas.removeEventListener('webglcontextlost', unrelatedListener, false);
+  });
+
   it('disposes the renderer and board when piece construction fails', () => {
     const boardDispose = vi.spyOn(BoardRenderer.prototype, 'dispose');
     sceneResources.failPieceConstruction = true;
@@ -214,6 +260,47 @@ describe('SceneRenderer', () => {
     expect(guideDispose).toHaveBeenCalledOnce();
     expect(materialDispose).toHaveBeenCalledOnce();
     expect(webgl.instances[0]?.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('contains renderer restoration errors and rejects recovery before resize', () => {
+    const canvas = createCanvas();
+    const sceneRenderer = new SceneRenderer(canvas);
+    const renderer = webgl.instances[0]!;
+    const preventUnhandled = vi.fn((event: ErrorEvent): void => {
+      event.preventDefault();
+    });
+    window.addEventListener('error', preventUnhandled);
+    webgl.failRestore = true;
+
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    const recovered = (sceneRenderer as unknown as {
+      recoverContext?: () => boolean;
+    }).recoverContext?.() ?? true;
+
+    window.removeEventListener('error', preventUnhandled);
+    expect(recovered).toBe(false);
+    expect(preventUnhandled).not.toHaveBeenCalled();
+    expect(renderer.setSize).toHaveBeenCalledOnce();
+    sceneRenderer.dispose();
+  });
+
+  it('recovers after the renderer and removes the restoration wrapper on dispose', () => {
+    const canvas = createCanvas();
+    const sceneRenderer = new SceneRenderer(canvas);
+    const renderer = webgl.instances[0]!;
+    const restorationListener = webgl.constructionListeners.find(
+      ({ type }) => type === 'webglcontextrestored',
+    )!.listener;
+
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+
+    expect(sceneRenderer.recoverContext()).toBe(true);
+    expect(restorationListener).toHaveBeenCalledOnce();
+    expect(renderer.setSize).toHaveBeenCalledTimes(2);
+
+    sceneRenderer.dispose();
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(restorationListener).toHaveBeenCalledOnce();
   });
 
   it('composes the specified camera, atmosphere, lights, and line guide', () => {

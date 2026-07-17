@@ -66,6 +66,7 @@ export class GameRuntime {
   private accumulatorCompensation = 0;
   private highScore: number;
   private reducedMotion: boolean;
+  private effectsReducedMotion: boolean;
   private running = false;
   private disposed = false;
   private contextState: 'active' | 'lost' | 'restore-failed' = 'active';
@@ -87,7 +88,12 @@ export class GameRuntime {
 
   private readonly onReducedMotionChange = (): void => {
     this.reducedMotion = this.reducedMotionInput.checked;
-    this.replaceEffects();
+    if (
+      this.contextState === 'active' &&
+      this.effectsReducedMotion !== this.reducedMotion
+    ) {
+      this.replaceEffects();
+    }
     saveStoredState(
       {
         highScore: this.highScore,
@@ -115,6 +121,9 @@ export class GameRuntime {
 
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault();
+    if (this.contextState === 'restore-failed') {
+      return;
+    }
     this.contextState = 'lost';
     this.root.dataset.webglContext = 'lost';
     this.status.textContent = WEBGL_CONTEXT_LOST;
@@ -123,14 +132,19 @@ export class GameRuntime {
   };
 
   private readonly onContextRestored = (): void => {
-    try {
-      this.scene.resize();
-    } catch {
+    if (this.contextState !== 'lost') {
+      return;
+    }
+    if (!this.scene.recoverContext()) {
       this.contextState = 'restore-failed';
       this.root.dataset.webglContext = 'restore-failed';
+      this.root.dataset.webglError = 'true';
       this.status.textContent = WEBGL_RESTORE_FAILED;
       this.resetTiming();
       return;
+    }
+    if (this.effectsReducedMotion !== this.reducedMotion) {
+      this.replaceEffects();
     }
     this.contextState = 'active';
     delete this.root.dataset.webglContext;
@@ -256,6 +270,7 @@ export class GameRuntime {
     const stored = loadStoredState(this.storage);
     this.highScore = stored.highScore;
     this.reducedMotion = stored.reducedMotion;
+    this.effectsReducedMotion = stored.reducedMotion;
     this.reducedMotionInput.checked = stored.reducedMotion;
     this.engine = new GameEngine();
 
@@ -366,6 +381,7 @@ export class GameRuntime {
     this.scene.cylinderRoot.remove(this.effects.group);
     this.effects.dispose();
     this.effects = new EffectsManager(this.reducedMotion);
+    this.effectsReducedMotion = this.reducedMotion;
     this.scene.cylinderRoot.add(this.effects.group);
   }
 

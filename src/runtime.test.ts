@@ -25,6 +25,7 @@ interface SceneDouble {
     remove: ReturnType<typeof vi.fn>;
   };
   dispose: ReturnType<typeof vi.fn>;
+  recoverContext: ReturnType<typeof vi.fn>;
   render: ReturnType<typeof vi.fn>;
   resize: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
@@ -53,6 +54,7 @@ const doubles = vi.hoisted(() => ({
   scenes: [] as SceneDouble[],
   touches: [] as ControllerDouble[],
   failStage: null as null | 'scene' | 'effects' | 'keyboard' | 'touch',
+  failRendererRestore: false,
   stored: { highScore: 0, reducedMotion: false },
   load: vi.fn(),
   save: vi.fn(),
@@ -93,19 +95,52 @@ vi.mock('./game/engine', () => ({
 
 vi.mock('./render/scene', () => ({
   SceneRenderer: class implements SceneDouble {
+    private restorationSucceeded: boolean | undefined;
+    private readonly onRendererContextRestored = (): void => {
+      try {
+        if (doubles.failRendererRestore) {
+          throw new Error('renderer restoration failed');
+        }
+        this.restorationSucceeded = true;
+      } catch {
+        this.restorationSucceeded = false;
+      }
+    };
     readonly cylinderRoot = {
       add: vi.fn(),
       remove: vi.fn(),
     };
-    readonly dispose = vi.fn();
+    readonly dispose = vi.fn(() => {
+      this.canvas.removeEventListener(
+        'webglcontextrestored',
+        this.onRendererContextRestored,
+      );
+    });
     readonly render = vi.fn();
     readonly resize = vi.fn();
     readonly update = vi.fn();
+    readonly recoverContext = vi.fn(() => {
+      const restored = this.restorationSucceeded === true;
+      this.restorationSucceeded = undefined;
+      if (!restored) {
+        return false;
+      }
+      try {
+        this.resize();
+        return true;
+      } catch {
+        return false;
+      }
+    });
 
-    constructor() {
+    constructor(private readonly canvas: HTMLCanvasElement) {
       if (doubles.failStage === 'scene') {
         throw new Error('scene construction failed');
       }
+      canvas.addEventListener(
+        'webglcontextrestored',
+        this.onRendererContextRestored,
+      );
       doubles.scenes.push(this);
     }
   },
@@ -208,6 +243,7 @@ describe('startGame', () => {
     doubles.scenes.length = 0;
     doubles.touches.length = 0;
     doubles.failStage = null;
+    doubles.failRendererRestore = false;
     doubles.stored = { highScore: 0, reducedMotion: false };
     doubles.load.mockReset().mockImplementation(() => ({ ...doubles.stored }));
     doubles.save.mockReset();
@@ -406,6 +442,7 @@ describe('GameRuntime fixed-step loop', () => {
     doubles.scenes.length = 0;
     doubles.touches.length = 0;
     doubles.failStage = null;
+    doubles.failRendererRestore = false;
     doubles.stored = { highScore: 0, reducedMotion: false };
     doubles.load.mockReset().mockImplementation(() => ({ ...doubles.stored }));
     doubles.save.mockReset();
@@ -767,6 +804,7 @@ describe('GameRuntime fixed-step loop', () => {
     }).not.toThrow();
 
     expect(root.dataset.webglContext).toBe('restore-failed');
+    expect(root.dataset.webglError).toBe('true');
     expect(root.querySelector('[data-status]')?.textContent).toBe(
       'WebGL 恢复失败，请重新加载页面后重试。',
     );
@@ -778,6 +816,116 @@ describe('GameRuntime fixed-step loop', () => {
     runtime.dispatch('togglePause');
     expect(engine.dispatch).not.toHaveBeenCalled();
 
+    const repeatedLost = new Event('webglcontextlost', { cancelable: true });
+    canvas.dispatchEvent(repeatedLost);
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(repeatedLost.defaultPrevented).toBe(true);
+    expect(scene.recoverContext).toHaveBeenCalledOnce();
+    expect(root.dataset.webglContext).toBe('restore-failed');
+    expect(root.dataset.webglError).toBe('true');
+    expect(engine.state.phase).toBe('paused');
+
+    runtime.dispose();
+  });
+
+  it('keeps the GPU locked when renderer restoration fails before resize', () => {
+    const runtime = startGame(document)!;
+    const engine = doubles.engines[0]!;
+    const scene = doubles.scenes[0]!;
+    const effects = doubles.effects[0]!;
+    const root = document.querySelector<HTMLElement>('#app')!;
+    const canvas = root.querySelector<HTMLCanvasElement>(
+      '[data-game-canvas]',
+    )!;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    doubles.failRendererRestore = true;
+
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    runtime.dispatch('togglePause');
+    runNextFrame(FIXED_STEP_MS);
+
+    expect(scene.recoverContext).toHaveBeenCalledOnce();
+    expect(scene.resize).not.toHaveBeenCalled();
+    expect(root.dataset.webglContext).toBe('restore-failed');
+    expect(root.dataset.webglError).toBe('true');
+    expect(root.querySelector('[data-status]')?.textContent).toBe(
+      'WebGL 恢复失败，请重新加载页面后重试。',
+    );
+    expect(engine.state.phase).toBe('paused');
+    expect(engine.dispatch).toHaveBeenCalledOnce();
+    expect(scene.update).not.toHaveBeenCalled();
+    expect(scene.render).not.toHaveBeenCalled();
+    expect(effects.update).not.toHaveBeenCalled();
+
+    runtime.dispose();
+  });
+
+  it('defers lost-context effect replacement and applies only the final preference after recovery', () => {
+    const runtime = startGame(document)!;
+    const scene = doubles.scenes[0]!;
+    const firstEffects = doubles.effects[0]!;
+    const root = document.querySelector<HTMLElement>('#app')!;
+    const canvas = root.querySelector<HTMLCanvasElement>(
+      '[data-game-canvas]',
+    )!;
+    const input = root.querySelector<HTMLInputElement>(
+      '[data-reduced-motion]',
+    )!;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+
+    for (const checked of [true, false, true]) {
+      input.checked = checked;
+      input.dispatchEvent(new Event('change'));
+    }
+
+    expect(doubles.effects).toHaveLength(1);
+    expect(firstEffects.dispose).not.toHaveBeenCalled();
+    expect(scene.cylinderRoot.remove).not.toHaveBeenCalled();
+    expect(doubles.save).toHaveBeenCalledTimes(3);
+    expect(doubles.save).toHaveBeenLastCalledWith({
+      highScore: 0,
+      reducedMotion: true,
+    }, doubles.load.mock.calls[0]?.[0]);
+
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+
+    expect(doubles.effects).toHaveLength(2);
+    expect(firstEffects.dispose).toHaveBeenCalledOnce();
+    expect(doubles.effects[1]?.reducedMotion).toBe(true);
+    expect(scene.cylinderRoot.remove).toHaveBeenCalledOnce();
+    expect(scene.cylinderRoot.add).toHaveBeenCalledTimes(2);
+    runtime.dispose();
+  });
+
+  it('never replaces deferred effects when context recovery fails', () => {
+    const runtime = startGame(document)!;
+    const scene = doubles.scenes[0]!;
+    const firstEffects = doubles.effects[0]!;
+    const root = document.querySelector<HTMLElement>('#app')!;
+    const canvas = root.querySelector<HTMLCanvasElement>(
+      '[data-game-canvas]',
+    )!;
+    const input = root.querySelector<HTMLInputElement>(
+      '[data-reduced-motion]',
+    )!;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    input.checked = true;
+    input.dispatchEvent(new Event('change'));
+    doubles.failRendererRestore = true;
+
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    input.checked = false;
+    input.dispatchEvent(new Event('change'));
+
+    expect(doubles.effects).toHaveLength(1);
+    expect(firstEffects.dispose).not.toHaveBeenCalled();
+    expect(scene.cylinderRoot.remove).not.toHaveBeenCalled();
+    expect(scene.cylinderRoot.add).toHaveBeenCalledOnce();
+    expect(doubles.save).toHaveBeenCalledTimes(2);
+    expect(doubles.save).toHaveBeenLastCalledWith({
+      highScore: 0,
+      reducedMotion: false,
+    }, doubles.load.mock.calls[0]?.[0]);
     runtime.dispose();
   });
 
