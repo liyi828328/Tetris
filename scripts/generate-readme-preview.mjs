@@ -1,9 +1,10 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 import { chromium } from '@playwright/test';
+import { createServer } from 'vite';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TEMP_DIR = path.join(ROOT, '.tmp', 'readme-preview');
@@ -25,40 +26,24 @@ function runFfmpeg(args) {
   }
 }
 
-async function waitForServer() {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(BASE_URL);
-      if (response.ok) return;
-    } catch {
-      // Vite is still starting.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Timed out waiting for ${BASE_URL}`);
-}
-
 async function pressWithDelay(page, key, delay = 110) {
   await page.keyboard.press(key);
   await page.waitForTimeout(delay);
 }
 
 async function captureVideo() {
-  const viteBinary = path.join(
-    ROOT,
-    'node_modules',
-    '.bin',
-    process.platform === 'win32' ? 'vite.cmd' : 'vite',
-  );
-  const server = spawn(
-    viteBinary,
-    ['--host', '127.0.0.1', '--port', '4175'],
-    { cwd: ROOT, stdio: 'ignore' },
-  );
+  const server = await createServer({
+    root: ROOT,
+    logLevel: 'silent',
+    server: {
+      host: '127.0.0.1',
+      port: 4175,
+      strictPort: true,
+    },
+  });
   let browser;
   try {
-    await waitForServer();
+    await server.listen();
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({
       viewport: { width: 1280, height: 720 },
@@ -98,8 +83,11 @@ async function captureVideo() {
     await video.saveAs(VIDEO_PATH);
     await context.close();
   } finally {
-    await browser?.close();
-    server.kill('SIGTERM');
+    try {
+      await browser?.close();
+    } finally {
+      await server.close();
+    }
   }
 }
 
@@ -126,8 +114,10 @@ await mkdir(OUTPUT_DIR, { recursive: true });
 await captureVideo();
 encodeGif(96, 'dither=bayer:bayer_scale=4');
 let output = await stat(OUTPUT_PATH);
-if (output.size > MAX_BYTES) {
-  encodeGif(32, 'dither=none');
+const fallbackMaxColors = [42, 40, 32];
+for (const maxColors of fallbackMaxColors) {
+  if (output.size <= MAX_BYTES) break;
+  encodeGif(maxColors, 'dither=none');
   output = await stat(OUTPUT_PATH);
 }
 if (output.size > MAX_BYTES) {
