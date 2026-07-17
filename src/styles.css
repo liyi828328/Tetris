@@ -144,7 +144,8 @@ input:focus-visible {
 }
 
 .hud dt,
-.hud h2 {
+.hud h2,
+.rotation-speed-control legend {
   margin: 0 0 0.4rem;
   color: #839d98;
   font-size: 0.75rem;
@@ -167,6 +168,64 @@ input:focus-visible {
 .next-piece {
   color: #64e7cf;
   font-size: 2rem;
+}
+
+.rotation-speed-control {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rotation-speed-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.rotation-speed-options label {
+  position: relative;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.rotation-speed-options input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.rotation-speed-options span {
+  display: grid;
+  min-height: 44px;
+  padding: 0 8px;
+  place-items: center;
+  border: 1px solid #315a57;
+  color: #839d98;
+  font-size: 0.75rem;
+}
+
+.rotation-speed-options label + label span {
+  border-left: 0;
+}
+
+.rotation-speed-options input:checked + span {
+  border-color: #d7af5b;
+  background: #18312f;
+  color: #edf7f4;
+}
+
+.rotation-speed-options input:focus-visible {
+  outline: none;
+}
+
+.rotation-speed-options input:focus-visible + span {
+  outline: 2px solid #64e7cf;
+  outline-offset: 2px;
+}
+
+.rotation-speed-options label:hover span {
+  color: #edf7f4;
 }
 
 .game-status {
@@ -235,6 +294,10 @@ input:focus-visible {
   .hud--right {
     grid-column: 2;
     grid-row: 2;
+  }
+
+  .hud--right .rotation-speed-control {
+    grid-column: 1 / -1;
   }
 
   [data-touch-controls] {

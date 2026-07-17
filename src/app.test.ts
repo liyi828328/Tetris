@@ -88,6 +88,49 @@ describe('createAppShell', () => {
     expect(root.textContent).not.toContain('暂存');
   });
 
+  it('renders the rotation-speed radio group with slow selected', () => {
+    const root = createAppShell(document);
+    const control = root.querySelector<HTMLFieldSetElement>(
+      '[data-rotation-speed-control]',
+    );
+
+    expect(control).toBeInstanceOf(HTMLFieldSetElement);
+    expect(control?.querySelector('legend')?.textContent?.trim()).toBe('转速');
+
+    const inputs = [...control!.querySelectorAll<HTMLInputElement>(
+      'input[data-rotation-speed]',
+    )];
+    expect(inputs.map((input) => ({
+      checked: input.checked,
+      label: input.closest('label')?.textContent?.trim(),
+      name: input.name,
+      type: input.type,
+      value: input.value,
+    }))).toEqual([
+      {
+        checked: true,
+        label: '慢',
+        name: 'rotation-speed',
+        type: 'radio',
+        value: 'slow',
+      },
+      {
+        checked: false,
+        label: '适中',
+        name: 'rotation-speed',
+        type: 'radio',
+        value: 'moderate',
+      },
+      {
+        checked: false,
+        label: '快速',
+        name: 'rotation-speed',
+        type: 'radio',
+        value: 'fast',
+      },
+    ]);
+  });
+
   it('throws when the app root is missing', () => {
     document.body.replaceChildren();
 

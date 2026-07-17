@@ -188,6 +188,8 @@ test('@mobile portrait touch controls, swipe, layout, and actions work', async (
   const buttons = controls.getByRole('button');
   await expect(buttons).toHaveCount(4);
   await expect(buttons).toHaveText(['顺转', '逆转', '硬降', '暂停']);
+  await expect(page.locator('[data-rotation-speed-control]')).toBeVisible();
+  await expect(page.getByRole('radio', { name: '慢', exact: true })).toBeChecked();
   await expectControlsInsideViewport(page);
   await expectNoHorizontalOverflow(page);
   await expectMobileScoresSeparated(page);
@@ -230,6 +232,7 @@ test('@mobile short landscape coarse layout keeps controls and content in view',
   await installDeterministicRandom(page);
   await openGame(page);
 
+  await expect(page.locator('[data-rotation-speed-control]')).toBeVisible();
   await expectControlsInsideViewport(page);
   await expectNoHorizontalOverflow(page);
   const viewport = page.viewportSize()!;

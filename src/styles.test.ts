@@ -30,4 +30,25 @@ describe('responsive game shell CSS contract', () => {
       '[data-webgl-error="true"] [data-touch-controls]',
     );
   });
+
+  it('styles the rotation-speed controls as an accessible segmented selector', () => {
+    const responsiveStart = styles.indexOf('@media (max-width: 820px),');
+    const reducedMotionStart = styles.indexOf(
+      '@media (prefers-reduced-motion: reduce)',
+    );
+    const responsive = styles.slice(responsiveStart, reducedMotionStart);
+
+    expect(styles).toContain('.rotation-speed-options {');
+    expect(styles).toContain(
+      'grid-template-columns: repeat(3, minmax(0, 1fr));',
+    );
+    expect(styles).toContain('.rotation-speed-options input:checked + span {');
+    expect(styles).toContain(
+      '.rotation-speed-options input:focus-visible + span {',
+    );
+    expect(responsive).toContain(
+      '.hud--right .rotation-speed-control {\n' +
+      '    grid-column: 1 / -1;',
+    );
+  });
 });
