@@ -98,6 +98,7 @@ async function expectSpeedControlAboveTouchControls(page: Page): Promise<void> {
   for (let index = 0; index < 3; index += 1) {
     const segmentBox = await segments.nth(index).boundingBox();
     expect(segmentBox).not.toBeNull();
+    expect(segmentBox!.width).toBeGreaterThanOrEqual(44);
     expect(segmentBox!.height).toBeGreaterThanOrEqual(44);
     expect(segmentBox!.y + segmentBox!.height)
       .toBeLessThanOrEqual(viewport!.height + 0.5);
@@ -285,30 +286,40 @@ test('@mobile portrait touch controls, swipe, layout, and actions work', async (
   await expect(page.locator('[data-status]')).toHaveText('已暂停');
 });
 
-test('@mobile short landscape coarse layout keeps controls and content in view', async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
-  await installDeterministicRandom(page);
-  await openGame(page);
+for (const viewport of [
+  { width: 320, height: 480 },
+  { width: 568, height: 320 },
+  { width: 599, height: 390 },
+  { width: 844, height: 390 },
+]) {
+  test(
+    `@mobile short coarse layout ${viewport.width}x${viewport.height} keeps controls and content in view`,
+    async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await installDeterministicRandom(page);
+      await openGame(page);
 
-  await expect(page.locator('[data-rotation-speed-control]')).toBeVisible();
-  await expectSpeedControlAboveTouchControls(page);
-  await expectControlsInsideViewport(page);
-  await expectNoHorizontalOverflow(page);
-  const rightHudBox = await page.locator('.hud--right').boundingBox();
-  const touchControlsBox = await page.locator('[data-touch-controls]')
-    .boundingBox();
-  expect(rightHudBox).not.toBeNull();
-  expect(touchControlsBox).not.toBeNull();
-  expect(rightHudBox!.y + rightHudBox!.height)
-    .toBeLessThanOrEqual(touchControlsBox!.y + 0.5);
-  const viewport = page.viewportSize()!;
-  for (const selector of ['.game-stage', '.hud--left', '.hud--right']) {
-    const box = await page.locator(selector).boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 0.5);
-  }
-});
+      await expect(page.locator('[data-rotation-speed-control]')).toBeVisible();
+      await expectSpeedControlAboveTouchControls(page);
+      await expectControlsInsideViewport(page);
+      await expectNoHorizontalOverflow(page);
+      const rightHudBox = await page.locator('.hud--right').boundingBox();
+      const touchControlsBox = await page.locator('[data-touch-controls]')
+        .boundingBox();
+      expect(rightHudBox).not.toBeNull();
+      expect(touchControlsBox).not.toBeNull();
+      expect(rightHudBox!.y + rightHudBox!.height)
+        .toBeLessThanOrEqual(touchControlsBox!.y + 0.5);
+      for (const selector of ['.game-stage', '.hud--left', '.hud--right']) {
+        const box = await page.locator(selector).boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width)
+          .toBeLessThanOrEqual(viewport.width + 0.5);
+      }
+    },
+  );
+}
 
 test('@mobile forced-colors keeps selected and focused speed segments distinct', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
