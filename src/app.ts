@@ -41,23 +41,25 @@ export function createAppShell(doc: Document): HTMLElement {
       <aside class="hud hud--right" aria-label="方块预览">
         <h2>下一枚</h2>
         <div class="next-piece" data-next-piece aria-label="下一枚方块">T</div>
-        <fieldset class="rotation-speed-control" data-rotation-speed-control>
-          <legend>转速</legend>
-          <div class="rotation-speed-options">
-            <label>
-              <input type="radio" name="rotation-speed" value="slow" data-rotation-speed checked>
-              <span>慢</span>
-            </label>
-            <label>
-              <input type="radio" name="rotation-speed" value="moderate" data-rotation-speed>
-              <span>适中</span>
-            </label>
-            <label>
-              <input type="radio" name="rotation-speed" value="fast" data-rotation-speed>
-              <span>快速</span>
-            </label>
-          </div>
-        </fieldset>
+        <form class="rotation-speed-form">
+          <fieldset class="rotation-speed-control" data-rotation-speed-control>
+            <legend>转速</legend>
+            <div class="rotation-speed-options">
+              <label>
+                <input type="radio" name="rotation-speed" value="slow" data-rotation-speed checked>
+                <span>慢</span>
+              </label>
+              <label>
+                <input type="radio" name="rotation-speed" value="moderate" data-rotation-speed>
+                <span>适中</span>
+              </label>
+              <label>
+                <input type="radio" name="rotation-speed" value="fast" data-rotation-speed>
+                <span>快速</span>
+              </label>
+            </div>
+          </fieldset>
+        </form>
         <label>
           <input type="checkbox" data-reduced-motion>
           降低动态效果

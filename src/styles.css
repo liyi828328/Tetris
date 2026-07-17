@@ -170,6 +170,11 @@ input:focus-visible {
   font-size: 2rem;
 }
 
+.rotation-speed-form {
+  min-width: 0;
+  margin: 0;
+}
+
 .rotation-speed-control {
   min-width: 0;
   margin: 0;
@@ -296,7 +301,7 @@ input:focus-visible {
     grid-row: 2;
   }
 
-  .hud--right .rotation-speed-control {
+  .hud--right .rotation-speed-form {
     grid-column: 1 / -1;
   }
 

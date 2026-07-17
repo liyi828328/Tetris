@@ -90,16 +90,20 @@ describe('createAppShell', () => {
 
   it('renders the rotation-speed radio group with slow selected', () => {
     const root = createAppShell(document);
+    const form = root.querySelector<HTMLFormElement>('.rotation-speed-form');
     const control = root.querySelector<HTMLFieldSetElement>(
       '[data-rotation-speed-control]',
     );
 
+    expect(form).toBeInstanceOf(HTMLFormElement);
+    expect(control?.parentElement).toBe(form);
     expect(control).toBeInstanceOf(HTMLFieldSetElement);
     expect(control?.querySelector('legend')?.textContent?.trim()).toBe('转速');
 
     const inputs = [...control!.querySelectorAll<HTMLInputElement>(
       'input[data-rotation-speed]',
     )];
+    expect(inputs.every((input) => input.form === form)).toBe(true);
     expect(inputs.map((input) => ({
       checked: input.checked,
       label: input.closest('label')?.textContent?.trim(),

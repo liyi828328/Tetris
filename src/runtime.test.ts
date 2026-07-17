@@ -1233,6 +1233,41 @@ describe('GameRuntime fixed-step loop', () => {
     expect(window.__TETRIS_TEST__).toBeUndefined();
   });
 
+  it('keeps same-named rotation speed radios independent across runtimes', () => {
+    const firstRoot = createAppShell(document);
+    firstRoot.id = 'first-app';
+    const secondMount = document.createElement('div');
+    secondMount.id = 'app';
+    document.body.append(secondMount);
+    const secondRoot = createAppShell(document);
+    const firstRuntime = new GameRuntime(firstRoot);
+    const secondRuntime = new GameRuntime(secondRoot);
+    const firstModerate = firstRoot.querySelector<HTMLInputElement>(
+      '[data-rotation-speed][value="moderate"]',
+    )!;
+    const secondFast = secondRoot.querySelector<HTMLInputElement>(
+      '[data-rotation-speed][value="fast"]',
+    )!;
+
+    firstModerate.checked = true;
+    firstModerate.dispatchEvent(new Event('change'));
+    secondFast.checked = true;
+    secondFast.dispatchEvent(new Event('change'));
+    const checked = {
+      firstModerate: firstModerate.checked,
+      secondFast: secondFast.checked,
+    };
+
+    secondRuntime.dispose();
+    firstRuntime.dispose();
+    expect(firstModerate.name).toBe('rotation-speed');
+    expect(secondFast.name).toBe('rotation-speed');
+    expect(checked).toEqual({
+      firstModerate: true,
+      secondFast: true,
+    });
+  });
+
   it('reports every missing required runtime element before composing', () => {
     for (const selector of [
       '[data-game-canvas]',

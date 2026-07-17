@@ -47,7 +47,7 @@ describe('responsive game shell CSS contract', () => {
       '.rotation-speed-options input:focus-visible + span {',
     );
     expect(responsive).toContain(
-      '.hud--right .rotation-speed-control {\n' +
+      '.hud--right .rotation-speed-form {\n' +
       '    grid-column: 1 / -1;',
     );
   });
