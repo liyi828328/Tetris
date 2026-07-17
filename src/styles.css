@@ -318,6 +318,27 @@ input:focus-visible {
   }
 }
 
+@media (pointer: coarse) and (max-height: 520px) {
+  [data-game-canvas] {
+    height: min(30dvh, 180px);
+  }
+}
+
+@media (forced-colors: active) {
+  .rotation-speed-options input:checked + span {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    outline: 2px solid HighlightText;
+    outline-offset: -3px;
+  }
+
+  .rotation-speed-options input:focus-visible + span {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

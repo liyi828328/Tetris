@@ -79,6 +79,31 @@ async function expectControlsInsideViewport(page: Page): Promise<void> {
   }
 }
 
+async function expectSpeedControlAboveTouchControls(page: Page): Promise<void> {
+  const control = page.locator('[data-rotation-speed-control]');
+  const controls = page.locator('[data-touch-controls]');
+  const viewport = page.viewportSize();
+  const controlBox = await control.boundingBox();
+  const controlsBox = await controls.boundingBox();
+
+  expect(viewport).not.toBeNull();
+  expect(controlBox).not.toBeNull();
+  expect(controlsBox).not.toBeNull();
+  expect(controlBox!.y).toBeGreaterThanOrEqual(0);
+  expect(controlBox!.y + controlBox!.height)
+    .toBeLessThanOrEqual(controlsBox!.y + 0.5);
+
+  const segments = control.locator('.rotation-speed-options span');
+  await expect(segments).toHaveCount(3);
+  for (let index = 0; index < 3; index += 1) {
+    const segmentBox = await segments.nth(index).boundingBox();
+    expect(segmentBox).not.toBeNull();
+    expect(segmentBox!.height).toBeGreaterThanOrEqual(44);
+    expect(segmentBox!.y + segmentBox!.height)
+      .toBeLessThanOrEqual(viewport!.height + 0.5);
+  }
+}
+
 async function expectMobileScoresSeparated(page: Page): Promise<void> {
   const metrics = await page.locator(
     '[data-score], [data-high-score]',
@@ -233,6 +258,7 @@ test('@mobile short landscape coarse layout keeps controls and content in view',
   await openGame(page);
 
   await expect(page.locator('[data-rotation-speed-control]')).toBeVisible();
+  await expectSpeedControlAboveTouchControls(page);
   await expectControlsInsideViewport(page);
   await expectNoHorizontalOverflow(page);
   const viewport = page.viewportSize()!;
@@ -242,6 +268,69 @@ test('@mobile short landscape coarse layout keeps controls and content in view',
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 0.5);
   }
+});
+
+test('@mobile forced-colors keeps selected and focused speed segments distinct', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await installDeterministicRandom(page);
+  await openGame(page);
+
+  const systemColors = await page.evaluate(() => {
+    const color = (value: string) => {
+      const swatch = document.createElement('span');
+      swatch.style.color = value;
+      document.body.append(swatch);
+      const computed = getComputedStyle(swatch).color;
+      swatch.remove();
+      return computed;
+    };
+
+    return {
+      highlight: color('Highlight'),
+      highlightText: color('HighlightText'),
+    };
+  });
+  const slow = page.getByRole('radio', { name: '慢', exact: true });
+  const slowSegment = slow.locator('xpath=following-sibling::span');
+  const selectedStyles = await slowSegment.evaluate((segment) => {
+    const styles = getComputedStyle(segment);
+    return {
+      backgroundColor: styles.backgroundColor,
+      color: styles.color,
+      outlineColor: styles.outlineColor,
+      outlineStyle: styles.outlineStyle,
+      outlineWidth: styles.outlineWidth,
+    };
+  });
+
+  expect(selectedStyles).toMatchObject({
+    backgroundColor: systemColors.highlight,
+    color: systemColors.highlightText,
+    outlineColor: systemColors.highlightText,
+    outlineStyle: 'solid',
+    outlineWidth: '2px',
+  });
+
+  const moderate = page.getByRole('radio', { name: '适中', exact: true });
+  await moderate.focus();
+  await expect(moderate).toBeFocused();
+  const focusedStyles = await moderate.locator('xpath=following-sibling::span')
+    .evaluate((segment) => {
+      const styles = getComputedStyle(segment);
+      return {
+        outlineColor: styles.outlineColor,
+        outlineOffset: styles.outlineOffset,
+        outlineStyle: styles.outlineStyle,
+        outlineWidth: styles.outlineWidth,
+      };
+    });
+
+  expect(focusedStyles).toMatchObject({
+    outlineColor: systemColors.highlight,
+    outlineOffset: '2px',
+    outlineStyle: 'solid',
+    outlineWidth: '2px',
+  });
 });
 
 test('@desktop WebGL context loss is terminal until real restoration', async ({ page }) => {
