@@ -485,7 +485,7 @@ describe('SceneRenderer', () => {
     iframe.remove();
   });
 
-  it('rotates only while playing and updates both instance meshes', () => {
+  it('scales rotation only while playing and updates both instance meshes', () => {
     const sceneRenderer = new SceneRenderer(createCanvas());
     const initialRotation =
       -(SPAWN_COLUMN / COLUMNS) * Math.PI * 2;
@@ -506,20 +506,20 @@ describe('SceneRenderer', () => {
       },
     };
 
-    sceneRenderer.update(playing, 2);
+    sceneRenderer.update(playing, 2, 0.4);
     expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(
-      initialRotation + 1.5,
+      initialRotation + 0.6,
       12,
     );
     expect(boardMesh!.count).toBe(1);
     expect(pieceMesh!.count).toBe(4);
 
-    sceneRenderer.update(snapshot('paused', 10), 3);
+    sceneRenderer.update(snapshot('paused', 10), 3, 1);
     expect(boardMesh!.count).toBe(0);
     expect(pieceMesh!.count).toBe(0);
-    sceneRenderer.update(snapshot('gameOver', 10), 3);
+    sceneRenderer.update(snapshot('gameOver', 10), 3, 0.7);
     expect(sceneRenderer.cylinderRoot.rotation.y).toBeCloseTo(
-      initialRotation + 1.5,
+      initialRotation + 0.6,
       12,
     );
     sceneRenderer.dispose();

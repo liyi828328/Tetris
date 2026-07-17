@@ -278,12 +278,17 @@ export class SceneRenderer {
     }
   }
 
-  update(snapshot: GameSnapshot, deltaSeconds: number): void {
+  update(
+    snapshot: GameSnapshot,
+    deltaSeconds: number,
+    rotationSpeedMultiplier: number,
+  ): void {
     this.board.update(snapshot.rows);
     this.piece.update(snapshot.active);
 
     if (snapshot.phase === 'playing') {
-      this.cylinderRoot.rotation.y += snapshot.angularSpeed * deltaSeconds;
+      this.cylinderRoot.rotation.y +=
+        snapshot.angularSpeed * rotationSpeedMultiplier * deltaSeconds;
     }
   }
 
