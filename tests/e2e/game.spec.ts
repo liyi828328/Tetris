@@ -82,6 +82,9 @@ async function expectControlsInsideViewport(page: Page): Promise<void> {
 async function expectSpeedControlAboveTouchControls(page: Page): Promise<void> {
   const control = page.locator('[data-rotation-speed-control]');
   const controls = page.locator('[data-touch-controls]');
+  const focusedRadio = page.getByRole('radio', { name: '适中', exact: true });
+  await focusedRadio.focus();
+  await expect(focusedRadio).toBeFocused();
   const viewport = page.viewportSize();
   const controlBox = await control.boundingBox();
   const controlsBox = await controls.boundingBox();
@@ -91,6 +94,13 @@ async function expectSpeedControlAboveTouchControls(page: Page): Promise<void> {
   expect(controlsBox).not.toBeNull();
   expect(controlBox!.y).toBeGreaterThanOrEqual(0);
   expect(controlBox!.y + controlBox!.height)
+    .toBeLessThanOrEqual(controlsBox!.y + 0.5);
+
+  const focusedSegmentBox = await focusedRadio
+    .locator('xpath=following-sibling::span')
+    .boundingBox();
+  expect(focusedSegmentBox).not.toBeNull();
+  expect(focusedSegmentBox!.y + focusedSegmentBox!.height + 4)
     .toBeLessThanOrEqual(controlsBox!.y + 0.5);
 
   const segments = control.locator('.rotation-speed-options span');
@@ -103,6 +113,30 @@ async function expectSpeedControlAboveTouchControls(page: Page): Promise<void> {
     expect(segmentBox!.y + segmentBox!.height)
       .toBeLessThanOrEqual(viewport!.height + 0.5);
   }
+}
+
+async function expectTitleOutsideCentralPlayfield(page: Page): Promise<void> {
+  const title = page.getByRole('heading', { name: '天工局', exact: true });
+  await expect(title).toBeVisible();
+  const titleBox = await title.locator('..').boundingBox();
+  const canvasBox = await page.locator('[data-game-canvas]').boundingBox();
+
+  expect(titleBox).not.toBeNull();
+  expect(canvasBox).not.toBeNull();
+  const centralPlayfield = {
+    bottom: canvasBox!.y + canvasBox!.height,
+    left: canvasBox!.x + canvasBox!.width / 3,
+    right: canvasBox!.x + canvasBox!.width * 2 / 3,
+    top: canvasBox!.y,
+  };
+  const intersectsCentralPlayfield = !(
+    titleBox!.x + titleBox!.width <= centralPlayfield.left ||
+    titleBox!.x >= centralPlayfield.right ||
+    titleBox!.y + titleBox!.height <= centralPlayfield.top ||
+    titleBox!.y >= centralPlayfield.bottom
+  );
+
+  expect(intersectsCentralPlayfield).toBe(false);
 }
 
 async function expectMobileScoresSeparated(page: Page): Promise<void> {
@@ -288,6 +322,8 @@ test('@mobile portrait touch controls, swipe, layout, and actions work', async (
 
 for (const viewport of [
   { width: 320, height: 480 },
+  { width: 480, height: 320 },
+  { width: 567, height: 320 },
   { width: 568, height: 320 },
   { width: 599, height: 390 },
   { width: 844, height: 390 },
@@ -310,6 +346,9 @@ for (const viewport of [
       expect(touchControlsBox).not.toBeNull();
       expect(rightHudBox!.y + rightHudBox!.height)
         .toBeLessThanOrEqual(touchControlsBox!.y + 0.5);
+      if (viewport.width > viewport.height) {
+        await expectTitleOutsideCentralPlayfield(page);
+      }
       for (const selector of ['.game-stage', '.hud--left', '.hud--right']) {
         const box = await page.locator(selector).boundingBox();
         expect(box).not.toBeNull();
