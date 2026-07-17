@@ -266,6 +266,9 @@ describe('SceneRenderer', () => {
     const canvas = createCanvas();
     const sceneRenderer = new SceneRenderer(canvas);
     const renderer = webgl.instances[0]!;
+    const restorationListener = webgl.constructionListeners.find(
+      ({ type }) => type === 'webglcontextrestored',
+    )!.listener;
     const preventUnhandled = vi.fn((event: ErrorEvent): void => {
       event.preventDefault();
     });
@@ -276,9 +279,14 @@ describe('SceneRenderer', () => {
     const recovered = (sceneRenderer as unknown as {
       recoverContext?: () => boolean;
     }).recoverContext?.() ?? true;
+    webgl.failRestore = false;
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    const recoveredAgain = sceneRenderer.recoverContext();
 
     window.removeEventListener('error', preventUnhandled);
     expect(recovered).toBe(false);
+    expect(recoveredAgain).toBe(false);
+    expect(restorationListener).toHaveBeenCalledOnce();
     expect(preventUnhandled).not.toHaveBeenCalled();
     expect(renderer.setSize).toHaveBeenCalledOnce();
     sceneRenderer.dispose();
@@ -298,9 +306,14 @@ describe('SceneRenderer', () => {
     expect(restorationListener).toHaveBeenCalledOnce();
     expect(renderer.setSize).toHaveBeenCalledTimes(2);
 
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(sceneRenderer.recoverContext()).toBe(true);
+    expect(restorationListener).toHaveBeenCalledTimes(2);
+    expect(renderer.setSize).toHaveBeenCalledTimes(3);
+
     sceneRenderer.dispose();
     canvas.dispatchEvent(new Event('webglcontextrestored'));
-    expect(restorationListener).toHaveBeenCalledOnce();
+    expect(restorationListener).toHaveBeenCalledTimes(2);
   });
 
   it('composes the specified camera, atmosphere, lights, and line guide', () => {

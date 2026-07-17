@@ -26,6 +26,7 @@ interface SceneDouble {
   };
   dispose: ReturnType<typeof vi.fn>;
   recoverContext: ReturnType<typeof vi.fn>;
+  rendererRestore: ReturnType<typeof vi.fn>;
   render: ReturnType<typeof vi.fn>;
   resize: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
@@ -96,14 +97,17 @@ vi.mock('./game/engine', () => ({
 vi.mock('./render/scene', () => ({
   SceneRenderer: class implements SceneDouble {
     private restorationSucceeded: boolean | undefined;
+    private restorationTerminal = false;
     private readonly onRendererContextRestored = (): void => {
+      if (this.restorationTerminal) {
+        return;
+      }
       try {
-        if (doubles.failRendererRestore) {
-          throw new Error('renderer restoration failed');
-        }
+        this.rendererRestore();
         this.restorationSucceeded = true;
       } catch {
         this.restorationSucceeded = false;
+        this.restorationTerminal = true;
       }
     };
     readonly cylinderRoot = {
@@ -117,18 +121,29 @@ vi.mock('./render/scene', () => ({
       );
     });
     readonly render = vi.fn();
+    readonly rendererRestore = vi.fn(() => {
+      if (doubles.failRendererRestore) {
+        throw new Error('renderer restoration failed');
+      }
+    });
     readonly resize = vi.fn();
     readonly update = vi.fn();
     readonly recoverContext = vi.fn(() => {
+      if (this.restorationTerminal) {
+        this.restorationSucceeded = undefined;
+        return false;
+      }
       const restored = this.restorationSucceeded === true;
       this.restorationSucceeded = undefined;
       if (!restored) {
+        this.restorationTerminal = true;
         return false;
       }
       try {
         this.resize();
         return true;
       } catch {
+        this.restorationTerminal = true;
         return false;
       }
     });
@@ -789,6 +804,7 @@ describe('GameRuntime fixed-step loop', () => {
     const runtime = startGame(document)!;
     const engine = doubles.engines[0]!;
     const scene = doubles.scenes[0]!;
+    const effects = doubles.effects[0]!;
     const root = document.querySelector<HTMLElement>('#app')!;
     const canvas = root.querySelector<HTMLCanvasElement>(
       '[data-game-canvas]',
@@ -819,8 +835,14 @@ describe('GameRuntime fixed-step loop', () => {
     const repeatedLost = new Event('webglcontextlost', { cancelable: true });
     canvas.dispatchEvent(repeatedLost);
     canvas.dispatchEvent(new Event('webglcontextrestored'));
+    runNextFrame(FIXED_STEP_MS);
     expect(repeatedLost.defaultPrevented).toBe(true);
+    expect(scene.rendererRestore).toHaveBeenCalledOnce();
     expect(scene.recoverContext).toHaveBeenCalledOnce();
+    expect(scene.resize).toHaveBeenCalledOnce();
+    expect(scene.update).not.toHaveBeenCalled();
+    expect(scene.render).not.toHaveBeenCalled();
+    expect(effects.update).not.toHaveBeenCalled();
     expect(root.dataset.webglContext).toBe('restore-failed');
     expect(root.dataset.webglError).toBe('true');
     expect(engine.state.phase).toBe('paused');

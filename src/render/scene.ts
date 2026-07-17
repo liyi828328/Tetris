@@ -33,8 +33,8 @@ interface CapturedCanvasListener {
 }
 
 interface ManagedRenderer {
-  consumeContextRestoration: () => boolean;
   dispose: () => void;
+  recoverContext: (resize: () => void) => boolean;
   renderer: WebGLRenderer;
 }
 
@@ -102,13 +102,18 @@ function createRenderer(canvas: HTMLCanvasElement): ManagedRenderer {
     }
 
     let restorationSucceeded: boolean | undefined;
+    let restorationTerminal = false;
     restorationOptions = restorationListener.options;
     restorationWrapper = (event): void => {
+      if (restorationTerminal) {
+        return;
+      }
       try {
         invokeListener(canvas, restorationListener.listener, event);
         restorationSucceeded = true;
       } catch {
         restorationSucceeded = false;
+        restorationTerminal = true;
       }
     };
     canvas.removeEventListener(
@@ -126,11 +131,6 @@ function createRenderer(canvas: HTMLCanvasElement): ManagedRenderer {
     const managedRenderer = renderer;
     let disposed = false;
     return {
-      consumeContextRestoration: () => {
-        const succeeded = restorationSucceeded === true;
-        restorationSucceeded = undefined;
-        return succeeded;
-      },
       dispose: () => {
         if (disposed) {
           return;
@@ -142,6 +142,25 @@ function createRenderer(canvas: HTMLCanvasElement): ManagedRenderer {
           restorationOptions,
         );
         managedRenderer.dispose();
+      },
+      recoverContext: (resize) => {
+        if (restorationTerminal) {
+          restorationSucceeded = undefined;
+          return false;
+        }
+        const succeeded = restorationSucceeded === true;
+        restorationSucceeded = undefined;
+        if (!succeeded) {
+          restorationTerminal = true;
+          return false;
+        }
+        try {
+          resize();
+          return true;
+        } catch {
+          restorationTerminal = true;
+          return false;
+        }
       },
       renderer: managedRenderer,
     };
@@ -278,15 +297,7 @@ export class SceneRenderer {
   }
 
   recoverContext(): boolean {
-    if (!this.managedRenderer.consumeContextRestoration()) {
-      return false;
-    }
-    try {
-      this.resize();
-      return true;
-    } catch {
-      return false;
-    }
+    return this.managedRenderer.recoverContext(() => this.resize());
   }
 
   dispose(): void {
