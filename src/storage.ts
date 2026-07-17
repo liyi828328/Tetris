@@ -1,6 +1,13 @@
+import {
+  DEFAULT_ROTATION_SPEED,
+  isRotationSpeedPreset,
+  type RotationSpeedPreset,
+} from './rotation-speed';
+
 export interface StoredState {
   highScore: number;
   reducedMotion: boolean;
+  rotationSpeed: RotationSpeedPreset;
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
@@ -8,7 +15,11 @@ type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 const STORAGE_KEY = 'tiangong-cylindrical-tetris';
 
 function defaults(): StoredState {
-  return { highScore: 0, reducedMotion: false };
+  return {
+    highScore: 0,
+    reducedMotion: false,
+    rotationSpeed: DEFAULT_ROTATION_SPEED,
+  };
 }
 
 function normalizedHighScore(value: unknown): number {
@@ -28,6 +39,9 @@ function normalize(value: unknown): StoredState {
   return {
     highScore: normalizedHighScore(record.highScore),
     reducedMotion: record.reducedMotion === true,
+    rotationSpeed: isRotationSpeedPreset(record.rotationSpeed)
+      ? record.rotationSpeed
+      : DEFAULT_ROTATION_SPEED,
   };
 }
 
